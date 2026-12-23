@@ -17,6 +17,7 @@
     <string name="requests_tag_in_library">In library</string>
     <string name="requests_tag_requested">Requested</string>
     <string name="requests_requested_album">Requested: %1$s</string>
+    <string name="requests_tracks_in_library">%1$d/%2$d in library</string>
     <string name="requests_song_album">Album: %1$s</string>
     <string name="requests_no_results">No results</string>
     <string name="requests_queue_empty">No requests</string>

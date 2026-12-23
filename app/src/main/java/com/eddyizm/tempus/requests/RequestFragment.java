@@ -527,17 +527,26 @@ public class RequestFragment extends Fragment {
             boolean failed = "failed".equals(item.status) || "error".equals(item.status) || (p != null && p.failed);
             boolean stuck = p != null && p.stuck;
             String stage = failed ? "failed" : (p != null && p.stage != null ? p.stage : item.status);
-            int percent = p != null ? (int) Math.round(p.percent) : ("available".equals(item.status) ? 100 : 0);
-            String tracks = p != null && p.trackCount > 0 ? p.trackFiles + "/" + p.trackCount : null;
-            h.b.queueStage.setText(join(stage.toUpperCase(Locale.ROOT), stuck ? "STUCK" : null,
-                    "available".equals(stage) || failed ? null : percent + "%", tracks));
+            boolean available = "available".equals(stage);
+            int percent = p != null ? (int) Math.round(p.percent) : (available ? 100 : 0);
+            // Lidseeker's percent counts tracks already imported into the library, not download progress,
+            // so show it as "n/m in library" and keep the bar moving while nothing has landed yet.
+            String inLibrary = p != null && p.trackCount > 0 && !available
+                    ? getString(R.string.requests_tracks_in_library, p.trackFiles, p.trackCount) : null;
+            h.b.queueStage.setText(join(stage.toUpperCase(Locale.ROOT), stuck ? "STUCK" : null, inLibrary));
             int accent = MaterialColors.getColor(h.b.getRoot(), androidx.appcompat.R.attr.colorPrimary);
             int muted = MaterialColors.getColor(h.b.getRoot(), com.google.android.material.R.attr.colorOnSurfaceVariant);
             int error = MaterialColors.getColor(h.b.getRoot(), androidx.appcompat.R.attr.colorError);
-            h.b.queueStage.setTextColor(failed ? error : ("available".equals(stage) ? muted : accent));
-            h.b.queueProgress.setProgressCompat(percent, false);
+            h.b.queueStage.setTextColor(failed ? error : (available ? muted : accent));
+            boolean working = !failed && !available && !stuck && (p == null || p.trackFiles == 0);
+            if (working != h.b.queueProgress.isIndeterminate()) {
+                h.b.queueProgress.setVisibility(View.INVISIBLE);   // indeterminate can only change while hidden
+                h.b.queueProgress.setIndeterminate(working);
+                h.b.queueProgress.setVisibility(View.VISIBLE);
+            }
+            if (!working) h.b.queueProgress.setProgressCompat(failed ? 0 : percent, false);
             String detail = failed && item.failureReason != null ? item.failureReason
-                    : ("available".equals(stage) || p == null ? null : p.detail);
+                    : (available || p == null ? null : p.detail);
             h.b.queueDetail.setText(detail);
             h.b.queueDetail.setVisibility(TextUtils.isEmpty(detail) ? View.GONE : View.VISIBLE);
 
