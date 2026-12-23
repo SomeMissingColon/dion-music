@@ -201,7 +201,14 @@ public class LibraryFragment extends Fragment implements ClickCallback {
     }
 
     private void initAlbumView() {
-        bind.albumRecyclerView.setLayoutManager(new LinearLayoutManager(requireContext(), LinearLayoutManager.HORIZONTAL, false));
+        int albumColumns = getResources().getInteger(com.eddyizm.tempus.R.integer.library_album_grid_columns);
+        if (albumColumns > 0) {
+            bind.albumRecyclerView.setLayoutManager(new GridLayoutManager(requireContext(), albumColumns));
+            bind.albumRecyclerView.setNestedScrollingEnabled(false);
+            bind.albumRecyclerView.addItemDecoration(com.eddyizm.tempus.util.GridTileSize.rowGap(requireContext(), 20));
+        } else {
+            bind.albumRecyclerView.setLayoutManager(new LinearLayoutManager(requireContext(), LinearLayoutManager.HORIZONTAL, false));
+        }
         bind.albumRecyclerView.setHasFixedSize(true);
 
         albumAdapter = new AlbumAdapter(this);
@@ -217,12 +224,21 @@ public class LibraryFragment extends Fragment implements ClickCallback {
             }
         });
 
-        CustomLinearSnapHelper albumSnapHelper = new CustomLinearSnapHelper();
-        albumSnapHelper.attachToRecyclerView(bind.albumRecyclerView);
+        if (albumColumns <= 0) {
+            CustomLinearSnapHelper albumSnapHelper = new CustomLinearSnapHelper();
+            albumSnapHelper.attachToRecyclerView(bind.albumRecyclerView);
+        }
     }
 
     private void initArtistView() {
-        bind.artistRecyclerView.setLayoutManager(new LinearLayoutManager(requireContext(), LinearLayoutManager.HORIZONTAL, false));
+        int artistColumns = getResources().getInteger(com.eddyizm.tempus.R.integer.library_artist_grid_columns);
+        if (artistColumns > 0) {
+            bind.artistRecyclerView.setLayoutManager(new GridLayoutManager(requireContext(), artistColumns));
+            bind.artistRecyclerView.setNestedScrollingEnabled(false);
+            bind.artistRecyclerView.addItemDecoration(com.eddyizm.tempus.util.GridTileSize.rowGap(requireContext(), 20));
+        } else {
+            bind.artistRecyclerView.setLayoutManager(new LinearLayoutManager(requireContext(), LinearLayoutManager.HORIZONTAL, false));
+        }
         bind.artistRecyclerView.setHasFixedSize(true);
 
         artistAdapter = new ArtistAdapter(this, false, false);
@@ -238,8 +254,13 @@ public class LibraryFragment extends Fragment implements ClickCallback {
             }
         });
 
-        CustomLinearSnapHelper artistSnapHelper = new CustomLinearSnapHelper();
-        artistSnapHelper.attachToRecyclerView(bind.artistRecyclerView);
+        if (artistColumns <= 0) {
+
+            CustomLinearSnapHelper artistSnapHelper = new CustomLinearSnapHelper();
+
+            artistSnapHelper.attachToRecyclerView(bind.artistRecyclerView);
+
+        }
     }
 
     private void initGenreView() {

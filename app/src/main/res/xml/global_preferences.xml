@@ -7,6 +7,12 @@
             app:persistent="false" />
 
         <Preference
+            android:key="request_server"
+            android:title="@string/requests_connect_title"
+            app:isPreferenceVisible="@bool/requests_feature_enabled"
+            app:persistent="false" />
+
+        <Preference
             android:key="logout"
             android:title="@string/settings_logout_title"/>
 

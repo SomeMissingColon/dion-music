@@ -42,6 +42,7 @@ public class ArtistAdapter extends RecyclerView.Adapter<ArtistAdapter.ViewHolder
 
         TileSizeManager.getInstance().calculateTileSize(parent.getContext());
         sizePx = TileSizeManager.getInstance().getTileSizePx(parent.getContext());
+        sizePx = com.eddyizm.tempus.util.GridTileSize.forParent(parent, sizePx, view.getRoot().getPaddingEnd());
 
         return new ViewHolder(view);
     }

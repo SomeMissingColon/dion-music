@@ -219,6 +219,7 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
         actionBackup();
         actionTheme();
         actionServerInformation();
+        actionRequestServer();
         actionLogout();
         actionScan();
         actionSyncStarredAlbums();
@@ -774,6 +775,22 @@ public class SettingsContainerFragment extends PreferenceFragmentCompat {
             intent.putExtra("SELECT_FRAGMENT", LoginActivity.SERVERS_FRAGMENT);
             intent.putExtra("READ_ONLY", true);
             startActivity(intent);
+            return true;
+        });
+    }
+
+    private void actionRequestServer() {
+        androidx.preference.Preference preference = findPreference("request_server");
+        if (preference == null || !com.eddyizm.tempus.requests.RequestsConfig.featureEnabled(requireContext())) return;
+        if (com.eddyizm.tempus.requests.RequestsConfig.isConnected()) {
+            String host = android.net.Uri.parse(com.eddyizm.tempus.requests.RequestsConfig.getUrl()).getHost();
+            preference.setSummary(getString(R.string.requests_connected_as,
+                    com.eddyizm.tempus.requests.RequestsConfig.getUsername(), host));
+        } else {
+            preference.setSummary(R.string.requests_not_connected);
+        }
+        preference.setOnPreferenceClickListener(p -> {
+            activity.navController.navigate(R.id.requestFragment);
             return true;
         });
     }

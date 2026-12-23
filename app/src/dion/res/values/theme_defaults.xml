@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dion Music: dark by default, fixed violet palette (no wallpaper-based dynamic colors). Users can still change both. -->
+<resources>
+    <string name="default_theme" translatable="false">dark</string>
+    <bool name="default_dynamic_color_accent">false</bool>
+    <bool name="default_dark_theme_black">false</bool>
+    <bool name="default_music_directory_section_visible">false</bool>
+    <integer name="library_album_grid_columns">2</integer>
+    <integer name="library_artist_grid_columns">3</integer>
+    <bool name="header_title_all_caps">true</bool>
+</resources>

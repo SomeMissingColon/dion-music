@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="titleTextColor">#ECE7DA</color>
+    <color name="subtitleTextColor">#9C978B</color>
+    <color name="dividerColor">#2A2A2D</color>
+</resources>

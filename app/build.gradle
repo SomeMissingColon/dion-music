@@ -66,6 +66,15 @@ android {
             dimension = "default"
             applicationId = "com.eddyizm.play.tempus"
         }
+
+        // Dion Music: Spotify-inspired, degoogled build distributed through a self-hosted F-Droid repo
+        dion {
+            dimension = "default"
+            applicationId = "top.thomasdion.music"
+            // Dion releases: versionCode = upstream versionCode * 100 + Dion build (passed by dion-release.sh)
+            versionCode = (project.findProperty('dionVersionCode') ?: '5601') as Integer
+            versionNameSuffix = "-dion." + (project.findProperty('dionBuild') ?: '1')
+        }
     }
 
     buildTypes {
@@ -94,6 +103,11 @@ android {
     }
 
     sourceSets {
+        dion {
+            // reuse the degoogled (no Google services) code; resources live in src/dion/res
+            java.srcDirs += ['src/degoogled/java']
+            kotlin.srcDirs += ['src/degoogled/java']
+        }
         play {
             java.srcDirs += ['src/tempus/java']
             kotlin.srcDirs += ['src/tempus/java']

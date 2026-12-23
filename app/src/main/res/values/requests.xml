@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Optional Lidseeker request server. Off in stock builds; flavors turn it on with requests_feature_enabled. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <bool name="requests_feature_enabled">false</bool>
+
+    <string name="requests_title">Request</string>
+    <string name="requests_tab_search">Search</string>
+    <string name="requests_tab_queue">Queue</string>
+    <string name="requests_type_artist">Artist</string>
+    <string name="requests_type_album">Album</string>
+    <string name="requests_type_song">Song</string>
+    <string name="requests_search_hint">Artist, album or song</string>
+    <string name="requests_button_request">Request</string>
+    <string name="requests_button_retry">Retry</string>
+    <string name="requests_button_remove">Remove</string>
+    <string name="requests_button_server">Server</string>
+    <string name="requests_tag_in_library">In library</string>
+    <string name="requests_tag_requested">Requested</string>
+    <string name="requests_requested_album">Requested: %1$s</string>
+    <string name="requests_song_album">Album: %1$s</string>
+    <string name="requests_no_results">No results</string>
+    <string name="requests_queue_empty">No requests</string>
+    <string name="requests_back">Back</string>
+
+    <string name="requests_connect_title">Request server</string>
+    <string name="requests_connect_body">Lidseeker server for requesting albums and songs.</string>
+    <string name="requests_connect_url">Server address</string>
+    <string name="requests_connect_username">Username</string>
+    <string name="requests_connect_password">Password</string>
+    <string name="requests_connect_button">Connect</string>
+    <string name="requests_disconnect_button">Disconnect</string>
+    <string name="requests_connected_as">Connected: %1$s @ %2$s</string>
+    <string name="requests_not_connected">Not connected</string>
+</resources>

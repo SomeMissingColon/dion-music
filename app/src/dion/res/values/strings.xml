@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dion Music</string>
+    <string name="widget_label">Dion Music Widget</string>
+    <string name="widget_placeholder_subtitle">Open Dion Music</string>
+    <string name="settings_about_summary">Dion Music is a Spotify-inspired build of Tempus, an open source and lightweight music client for Subsonic and Navidrome servers.</string>
+    <string name="menu_search_label">Search</string>
+</resources>

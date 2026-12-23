@@ -5,6 +5,7 @@ import androidx.annotation.Keep
 import androidx.core.content.edit
 import androidx.media3.common.Player
 import com.eddyizm.tempus.App
+import com.eddyizm.tempus.R
 import com.eddyizm.tempus.model.HomeSector
 import com.eddyizm.tempus.subsonic.models.OpenSubsonicExtension
 import com.google.gson.Gson
@@ -824,7 +825,7 @@ object Preferences {
 
     @JvmStatic
     fun isMusicDirectorySectionVisible(): Boolean {
-        return App.getInstance().preferences.getBoolean(MUSIC_DIRECTORY_SECTION_VISIBILITY, true)
+        return App.getInstance().preferences.getBoolean(MUSIC_DIRECTORY_SECTION_VISIBILITY, App.getContext().resources.getBoolean(R.bool.default_music_directory_section_visible))
     }
 
     @JvmStatic
@@ -1274,7 +1275,8 @@ object Preferences {
 
     @JvmStatic
     fun getTheme(): String {
-        return App.getInstance().preferences.getString(THEME, "default") ?: "default"
+        val fallback = App.getContext().getString(R.string.default_theme)
+        return App.getInstance().preferences.getString(THEME, fallback) ?: fallback
     }
 
     @JvmStatic
@@ -1284,7 +1286,7 @@ object Preferences {
 
     @JvmStatic
     fun isDynamicColorAccent(): Boolean {
-        return App.getInstance().preferences.getBoolean(DYNAMIC_COLOR_ACCENT, true)
+        return App.getInstance().preferences.getBoolean(DYNAMIC_COLOR_ACCENT, App.getContext().resources.getBoolean(R.bool.default_dynamic_color_accent))
     }
 
     @JvmStatic
@@ -1294,7 +1296,7 @@ object Preferences {
 
     @JvmStatic
     fun isDarkThemeBlack(): Boolean {
-        return App.getInstance().preferences.getBoolean(DARK_THEME_BLACK, false)
+        return App.getInstance().preferences.getBoolean(DARK_THEME_BLACK, App.getContext().resources.getBoolean(R.bool.default_dark_theme_black))
     }
 
     @JvmStatic

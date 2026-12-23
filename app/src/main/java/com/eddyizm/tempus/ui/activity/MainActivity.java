@@ -189,6 +189,7 @@ public class MainActivity extends BaseActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        com.eddyizm.tempus.requests.RequestsUi.syncTab(this);
         pingServer();
         toggleNavigationDrawerLockOnOrientationChange();
     }
@@ -272,6 +273,7 @@ public class MainActivity extends BaseActivity {
         // Controller
         navigationController = new NavigationController(navigationHelper);
         navigationController.syncWithBottomSheetBehavior(bottomSheetBehavior, navController);
+        com.eddyizm.tempus.requests.RequestsUi.syncTab(this);
     }
 
     public NavigationController getNavigationController() {

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Dion Music palette: ink #0B0B0C, bone #ECE7DA, international orange #FF5A1F -->
+    <color name="dion_ink">#0B0B0C</color>
+    <color name="dion_bone">#ECE7DA</color>
+    <color name="dion_orange">#FF5A1F</color>
+    <color name="dion_muted">#9C978B</color>
+    <color name="dion_line">#2A2A2D</color>
+    <color name="dion_surface_lowest">#070708</color>
+    <color name="dion_surface_low">#111113</color>
+    <color name="dion_surface">#151517</color>
+    <color name="dion_surface_high">#1C1C1F</color>
+    <color name="dion_surface_highest">#232326</color>
+    <color name="md_theme_dark_primary">#FF5A1F</color>
+    <color name="md_theme_dark_onPrimary">#0B0B0C</color>
+    <color name="md_theme_dark_primaryContainer">#3A1A0E</color>
+    <color name="md_theme_dark_onPrimaryContainer">#FFD9CC</color>
+    <color name="md_theme_dark_secondary">#ECE7DA</color>
+    <color name="md_theme_dark_onSecondary">#0B0B0C</color>
+    <color name="md_theme_dark_secondaryContainer">#232326</color>
+    <color name="md_theme_dark_onSecondaryContainer">#ECE7DA</color>
+    <color name="md_theme_dark_tertiary">#ECE7DA</color>
+    <color name="md_theme_dark_onTertiary">#0B0B0C</color>
+    <color name="md_theme_dark_tertiaryContainer">#2A2A2D</color>
+    <color name="md_theme_dark_onTertiaryContainer">#ECE7DA</color>
+    <color name="md_theme_dark_background">#0B0B0C</color>
+    <color name="md_theme_dark_onBackground">#ECE7DA</color>
+    <color name="md_theme_dark_surface">#0B0B0C</color>
+    <color name="md_theme_dark_onSurface">#ECE7DA</color>
+    <color name="md_theme_dark_surfaceVariant">#1C1C1F</color>
+    <color name="md_theme_dark_onSurfaceVariant">#9C978B</color>
+    <color name="md_theme_dark_outline">#3A3A3E</color>
+    <color name="md_theme_dark_inverseOnSurface">#0B0B0C</color>
+    <color name="md_theme_dark_inverseSurface">#ECE7DA</color>
+    <color name="md_theme_dark_primaryInverse">#C2410C</color>
+    <color name="md_theme_light_primary">#C2410C</color>
+    <color name="md_theme_light_onPrimary">#FFFFFF</color>
+    <color name="md_theme_light_primaryContainer">#FFD9CC</color>
+    <color name="md_theme_light_onPrimaryContainer">#3A1A0E</color>
+    <color name="md_theme_light_secondary">#2A2A2D</color>
+    <color name="md_theme_light_secondaryContainer">#ECE7DA</color>
+    <color name="md_theme_light_onSecondaryContainer">#0B0B0C</color>
+    <color name="md_theme_light_background">#F4F1E8</color>
+    <color name="md_theme_light_surface">#F4F1E8</color>
+    <color name="md_theme_light_onBackground">#0B0B0C</color>
+    <color name="md_theme_light_onSurface">#0B0B0C</color>
+    <color name="md_theme_light_primaryInverse">#FF5A1F</color>
+    <color name="md_theme_amoled_primary">#FF5A1F</color>
+    <color name="m3_sys_color_dark_surface" tools:ignore="PrivateResource">#0B0B0C</color>
+    <color name="m3_sys_color_dark_background" tools:ignore="PrivateResource">#0B0B0C</color>
+    <color name="m3_sys_color_dark_surface_dim" tools:ignore="PrivateResource">#0B0B0C</color>
+    <color name="m3_sys_color_dark_surface_bright" tools:ignore="PrivateResource">#232326</color>
+    <color name="m3_sys_color_dark_surface_container_lowest" tools:ignore="PrivateResource">#070708</color>
+    <color name="m3_sys_color_dark_surface_container_low" tools:ignore="PrivateResource">#111113</color>
+    <color name="m3_sys_color_dark_surface_container" tools:ignore="PrivateResource">#151517</color>
+    <color name="m3_sys_color_dark_surface_container_high" tools:ignore="PrivateResource">#1C1C1F</color>
+    <color name="m3_sys_color_dark_surface_container_highest" tools:ignore="PrivateResource">#232326</color>
+    <color name="m3_sys_color_dark_surface_variant" tools:ignore="PrivateResource">#1C1C1F</color>
+    <color name="m3_sys_color_dark_on_surface_variant" tools:ignore="PrivateResource">#9C978B</color>
+    <color name="m3_sys_color_dark_outline" tools:ignore="PrivateResource">#3A3A3E</color>
+    <color name="m3_sys_color_dark_outline_variant" tools:ignore="PrivateResource">#2A2A2D</color>
+</resources>

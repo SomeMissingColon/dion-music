@@ -1,0 +1,563 @@
+package com.eddyizm.tempus.requests;
+
+import android.content.Context;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.TextUtils;
+import android.view.KeyEvent;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.PopupMenu;
+import android.widget.Toast;
+
+import androidx.activity.OnBackPressedCallback;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.fragment.app.Fragment;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import com.bumptech.glide.Glide;
+import com.eddyizm.tempus.R;
+import com.eddyizm.tempus.databinding.FragmentRequestBinding;
+import com.eddyizm.tempus.databinding.ItemRequestQueueBinding;
+import com.eddyizm.tempus.databinding.ItemRequestResultBinding;
+import com.eddyizm.tempus.ui.activity.MainActivity;
+import com.google.android.material.color.MaterialColors;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Search MusicBrainz through a Lidseeker server, request albums or songs, and follow the queue. */
+public class RequestFragment extends Fragment {
+    private static final long QUEUE_REFRESH_MS = 10_000;
+
+    private FragmentRequestBinding bind;
+    private final ExecutorService io = Executors.newFixedThreadPool(2);
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ResultAdapter results = new ResultAdapter();
+    private final QueueAdapter queue = new QueueAdapter();
+
+    private String lastTerm = "";
+    private String artistName;          // non-null while showing one artist's albums
+    private int searchGeneration;       // drops responses to superseded searches
+    private boolean queueLoading;
+
+    private final Runnable queueTick = new Runnable() {
+        @Override
+        public void run() {
+            if (bind != null && isQueueTab()) loadQueue(false);
+            main.postDelayed(this, QUEUE_REFRESH_MS);
+        }
+    };
+
+    private final OnBackPressedCallback backToSearch = new OnBackPressedCallback(false) {
+        @Override
+        public void handleOnBackPressed() {
+            closeArtist();
+        }
+    };
+
+    @Nullable
+    @Override
+    public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
+        bind = FragmentRequestBinding.inflate(inflater, container, false);
+        return bind.getRoot();
+    }
+
+    @Override
+    public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+        super.onViewCreated(view, savedInstanceState);
+        requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(), backToSearch);
+
+        bind.resultsList.setLayoutManager(new LinearLayoutManager(requireContext()));
+        bind.resultsList.setAdapter(results);
+        bind.queueList.setLayoutManager(new LinearLayoutManager(requireContext()));
+        bind.queueList.setAdapter(queue);
+
+        bind.requestServerButton.setOnClickListener(v -> {
+            if (bind.connectPanel.getVisibility() == View.VISIBLE && RequestsConfig.isConnected()) showMain();
+            else showConnect();
+        });
+        bind.connectButton.setOnClickListener(v -> connect());
+        bind.disconnectButton.setOnClickListener(v -> {
+            RequestsConfig.clear();
+            RequestsUi.syncTab(getActivity());
+            results.set(new ArrayList<>());
+            queue.set(new ArrayList<>());
+            showConnect();
+        });
+
+        bind.tabGroup.addOnButtonCheckedListener((group, id, checked) -> {
+            if (checked) showTab(id == R.id.tab_queue);
+        });
+        bind.typeGroup.addOnButtonCheckedListener((group, id, checked) -> {
+            if (checked && !lastTerm.isEmpty()) {
+                closeArtist();
+                search(lastTerm);
+            }
+        });
+        bind.searchInput.setOnEditorActionListener((v, actionId, event) -> {
+            boolean enter = event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER && event.getAction() == KeyEvent.ACTION_DOWN;
+            if (actionId == EditorInfo.IME_ACTION_SEARCH || enter) {
+                String term = String.valueOf(bind.searchInput.getText()).trim();
+                if (!term.isEmpty()) {
+                    hideKeyboard();
+                    closeArtist();
+                    search(term);
+                }
+                return true;
+            }
+            return false;
+        });
+        bind.backButton.setOnClickListener(v -> closeArtist());
+
+        if (RequestsConfig.isConnected()) showMain();
+        else showConnect();
+    }
+
+    @Override
+    public void onStart() {
+        super.onStart();
+        if (getActivity() instanceof MainActivity) {
+            MainActivity activity = (MainActivity) getActivity();
+            activity.toggleBottomNavigationBarVisibilityOnOrientationChange();
+            activity.setBottomSheetVisibility(true);
+        }
+        main.postDelayed(queueTick, QUEUE_REFRESH_MS);
+    }
+
+    @Override
+    public void onStop() {
+        main.removeCallbacks(queueTick);
+        super.onStop();
+    }
+
+    @Override
+    public void onDestroyView() {
+        super.onDestroyView();
+        bind = null;
+    }
+
+    @Override
+    public void onDestroy() {
+        io.shutdownNow();
+        super.onDestroy();
+    }
+
+    // ---- connect -------------------------------------------------------------------------
+
+    private void showConnect() {
+        bind.connectPanel.setVisibility(View.VISIBLE);
+        bind.mainPanel.setVisibility(View.GONE);
+        boolean connected = RequestsConfig.isConnected();
+        bind.disconnectButton.setVisibility(connected ? View.VISIBLE : View.GONE);
+        bind.requestServerButton.setVisibility(connected ? View.VISIBLE : View.GONE);
+        if (connected) {
+            bind.connectUrl.setText(RequestsConfig.getUrl());
+            bind.connectUsername.setText(RequestsConfig.getUsername());
+            bind.connectStatus.setText(statusLine());
+        } else {
+            bind.connectStatus.setText(R.string.requests_not_connected);
+        }
+    }
+
+    private String statusLine() {
+        String host = Uri.parse(RequestsConfig.getUrl()).getHost();
+        return getString(R.string.requests_connected_as, RequestsConfig.getUsername(), host);
+    }
+
+    private void connect() {
+        String url = RequestsConfig.normalizeUrl(String.valueOf(bind.connectUrl.getText()));
+        String user = String.valueOf(bind.connectUsername.getText()).trim();
+        String pass = String.valueOf(bind.connectPassword.getText());
+        if (url.isEmpty() || user.isEmpty() || pass.isEmpty()) {
+            bind.connectStatus.setText(R.string.requests_not_connected);
+            return;
+        }
+        hideKeyboard();
+        bind.connectButton.setEnabled(false);
+        io.execute(() -> {
+            String error = null;
+            try {
+                String token = LidseekerApi.login(url, user, pass);
+                RequestsConfig.save(url, user, pass, token);
+            } catch (IOException | RuntimeException e) {
+                error = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+            }
+            String finalError = error;
+            main.post(() -> {
+                if (bind == null) return;
+                bind.connectButton.setEnabled(true);
+                if (finalError != null) {
+                    bind.connectStatus.setText(finalError);
+                    return;
+                }
+                bind.connectPassword.setText(null);
+                RequestsUi.syncTab(getActivity());
+                showMain();
+            });
+        });
+    }
+
+    // ---- tabs ----------------------------------------------------------------------------
+
+    private void showMain() {
+        bind.connectPanel.setVisibility(View.GONE);
+        bind.mainPanel.setVisibility(View.VISIBLE);
+        bind.requestServerButton.setVisibility(View.VISIBLE);
+        showTab(isQueueTab());
+    }
+
+    private boolean isQueueTab() {
+        return bind.mainPanel.getVisibility() == View.VISIBLE
+                && bind.tabGroup.getCheckedButtonId() == R.id.tab_queue;
+    }
+
+    private void showTab(boolean queueTab) {
+        bind.searchPanel.setVisibility(queueTab ? View.GONE : View.VISIBLE);
+        bind.resultsList.setVisibility(queueTab ? View.GONE : View.VISIBLE);
+        bind.queueList.setVisibility(queueTab ? View.VISIBLE : View.GONE);
+        bind.statusText.setVisibility(View.GONE);
+        backToSearch.setEnabled(!queueTab && artistName != null);
+        if (queueTab) loadQueue(true);
+        else if (results.getItemCount() == 0 && !lastTerm.isEmpty()) setStatus(getString(R.string.requests_no_results));
+    }
+
+    // ---- search --------------------------------------------------------------------------
+
+    private String selectedType() {
+        int id = bind.typeGroup.getCheckedButtonId();
+        if (id == R.id.type_artist) return "artist";
+        if (id == R.id.type_song) return "track";
+        return "album";
+    }
+
+    private void search(String term) {
+        lastTerm = term;
+        String type = selectedType();
+        load(() -> LidseekerApi.search(term, type));
+    }
+
+    private void openArtist(RequestModels.SearchResult artist) {
+        artistName = artist.title;
+        bind.backTitle.setText(artist.title);
+        bind.backRow.setVisibility(View.VISIBLE);
+        backToSearch.setEnabled(true);
+        load(() -> LidseekerApi.artistAlbums(artist.foreignId));
+    }
+
+    private void closeArtist() {
+        if (artistName == null) return;
+        artistName = null;
+        bind.backRow.setVisibility(View.GONE);
+        backToSearch.setEnabled(false);
+        if (!lastTerm.isEmpty()) search(lastTerm);
+    }
+
+    private interface Loader {
+        List<RequestModels.SearchResult> get() throws IOException;
+    }
+
+    private void load(Loader loader) {
+        int generation = ++searchGeneration;
+        bind.loading.setVisibility(View.VISIBLE);
+        bind.statusText.setVisibility(View.GONE);
+        results.set(new ArrayList<>());
+        io.execute(() -> {
+            List<RequestModels.SearchResult> items = null;
+            String error = null;
+            try {
+                items = loader.get();
+            } catch (IOException | RuntimeException e) {
+                error = e.getMessage();
+            }
+            List<RequestModels.SearchResult> finalItems = items;
+            String finalError = error;
+            main.post(() -> {
+                if (bind == null || generation != searchGeneration) return;
+                bind.loading.setVisibility(View.INVISIBLE);
+                if (finalError != null) {
+                    setStatus(finalError);
+                } else if (finalItems == null || finalItems.isEmpty()) {
+                    setStatus(getString(R.string.requests_no_results));
+                } else {
+                    results.set(finalItems);
+                    bind.resultsList.scrollToPosition(0);
+                }
+            });
+        });
+    }
+
+    private void request(RequestModels.SearchResult item) {
+        io.execute(() -> {
+            String error = null;
+            RequestModels.Request created = null;
+            try {
+                created = LidseekerApi.request(item);
+            } catch (IOException | RuntimeException e) {
+                error = e.getMessage();
+            }
+            String finalError = error;
+            RequestModels.Request finalCreated = created;
+            main.post(() -> {
+                Context context = getContext();
+                if (context == null) return;
+                if (finalError != null) {
+                    item.requested = false;
+                    results.notifyDataSetChanged();
+                    Toast.makeText(context, finalError, Toast.LENGTH_LONG).show();
+                    return;
+                }
+                String album = finalCreated != null && finalCreated.title != null ? finalCreated.title
+                        : (item.albumTitle != null ? item.albumTitle : item.title);
+                results.markRequested(item);
+                Toast.makeText(context, getString(R.string.requests_requested_album, album), Toast.LENGTH_SHORT).show();
+            });
+        });
+    }
+
+    // ---- queue ---------------------------------------------------------------------------
+
+    private void loadQueue(boolean showSpinner) {
+        if (queueLoading || !RequestsConfig.isConnected()) return;
+        queueLoading = true;
+        if (showSpinner && queue.getItemCount() == 0) bind.loading.setVisibility(View.VISIBLE);
+        io.execute(() -> {
+            List<RequestModels.Request> items = null;
+            String error = null;
+            try {
+                items = LidseekerApi.requests();
+            } catch (IOException | RuntimeException e) {
+                error = e.getMessage();
+            }
+            List<RequestModels.Request> finalItems = items;
+            String finalError = error;
+            main.post(() -> {
+                queueLoading = false;
+                if (bind == null) return;
+                bind.loading.setVisibility(View.INVISIBLE);
+                if (!isQueueTab()) return;
+                if (finalError != null) {
+                    setStatus(finalError);
+                } else {
+                    queue.set(finalItems != null ? finalItems : new ArrayList<>());
+                    if (queue.getItemCount() == 0) setStatus(getString(R.string.requests_queue_empty));
+                    else bind.statusText.setVisibility(View.GONE);
+                }
+            });
+        });
+    }
+
+    private void queueAction(RequestModels.Request item, boolean remove) {
+        io.execute(() -> {
+            String error = null;
+            try {
+                if (remove) LidseekerApi.remove(item.id);
+                else LidseekerApi.retry(item.id);
+            } catch (IOException | RuntimeException e) {
+                error = e.getMessage();
+            }
+            String finalError = error;
+            main.post(() -> {
+                if (getContext() == null) return;
+                if (finalError != null) Toast.makeText(getContext(), finalError, Toast.LENGTH_LONG).show();
+                loadQueue(false);
+            });
+        });
+    }
+
+    // ---- helpers -------------------------------------------------------------------------
+
+    private void setStatus(String text) {
+        bind.statusText.setText(text);
+        bind.statusText.setVisibility(View.VISIBLE);
+    }
+
+    private void hideKeyboard() {
+        InputMethodManager imm = (InputMethodManager) requireContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null && getView() != null) imm.hideSoftInputFromWindow(getView().getWindowToken(), 0);
+    }
+
+    private void loadCover(android.widget.ImageView view, @Nullable String url) {
+        if (TextUtils.isEmpty(url)) {
+            Glide.with(this).clear(view);
+            view.setImageDrawable(null);
+        } else {
+            Glide.with(this).load(url).centerCrop().into(view);
+        }
+    }
+
+    private static String join(String... parts) {
+        StringBuilder out = new StringBuilder();
+        for (String part : parts) {
+            if (TextUtils.isEmpty(part)) continue;
+            if (out.length() > 0) out.append(" · ");
+            out.append(part);
+        }
+        return out.toString();
+    }
+
+    // ---- adapters ------------------------------------------------------------------------
+
+    private class ResultAdapter extends RecyclerView.Adapter<ResultAdapter.Holder> {
+        private List<RequestModels.SearchResult> items = new ArrayList<>();
+
+        void set(List<RequestModels.SearchResult> next) {
+            items = next;
+            notifyDataSetChanged();
+        }
+
+        /** A song request brings in its album, so every row for that album is now requested. */
+        void markRequested(RequestModels.SearchResult item) {
+            String album = "track".equals(item.type) ? item.albumForeignId : item.foreignId;
+            for (RequestModels.SearchResult r : items) {
+                if (r == item || album != null && (album.equals(r.foreignId) || album.equals(r.albumForeignId))) {
+                    r.requested = true;
+                }
+            }
+            notifyDataSetChanged();
+        }
+
+        class Holder extends RecyclerView.ViewHolder {
+            final ItemRequestResultBinding b;
+
+            Holder(ItemRequestResultBinding b) {
+                super(b.getRoot());
+                this.b = b;
+            }
+        }
+
+        @NonNull
+        @Override
+        public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            return new Holder(ItemRequestResultBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false));
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull Holder h, int position) {
+            RequestModels.SearchResult item = items.get(position);
+            boolean artist = "artist".equals(item.type);
+            boolean track = "track".equals(item.type);
+
+            h.b.resultTitle.setText(item.title);
+            String year = item.year != null ? String.valueOf(item.year) : null;
+            if (artist) {
+                h.b.resultSubtitle.setText(getString(R.string.requests_type_artist));
+            } else if (track) {
+                String album = item.albumTitle != null ? getString(R.string.requests_song_album, item.albumTitle) : null;
+                h.b.resultSubtitle.setText(join(item.artist, album));
+            } else {
+                h.b.resultSubtitle.setText(join(item.albumType, year, artistName == null ? item.artist : null));
+            }
+            loadCover(h.b.resultCover, item.imageUrl);
+
+            int muted = MaterialColors.getColor(h.b.getRoot(), com.google.android.material.R.attr.colorOnSurfaceVariant);
+            int accent = MaterialColors.getColor(h.b.getRoot(), androidx.appcompat.R.attr.colorPrimary);
+            boolean canRequest = !artist && !item.inLibrary && !item.requested
+                    && (!track || item.albumForeignId != null);
+            h.b.resultRequest.setVisibility(canRequest ? View.VISIBLE : View.GONE);
+            if (item.inLibrary) {
+                h.b.resultTag.setText(R.string.requests_tag_in_library);
+                h.b.resultTag.setTextColor(muted);
+                h.b.resultTag.setVisibility(View.VISIBLE);
+            } else if (item.requested) {
+                h.b.resultTag.setText(R.string.requests_tag_requested);
+                h.b.resultTag.setTextColor(accent);
+                h.b.resultTag.setVisibility(View.VISIBLE);
+            } else {
+                h.b.resultTag.setVisibility(View.GONE);
+            }
+
+            h.b.resultRequest.setOnClickListener(v -> {
+                item.requested = true;   // lock the button while the call runs
+                notifyItemChanged(h.getBindingAdapterPosition());
+                request(item);
+            });
+            h.b.getRoot().setOnClickListener(artist ? v -> openArtist(item) : null);
+            h.b.getRoot().setClickable(artist);
+        }
+
+        @Override
+        public int getItemCount() {
+            return items.size();
+        }
+    }
+
+    private class QueueAdapter extends RecyclerView.Adapter<QueueAdapter.Holder> {
+        private List<RequestModels.Request> items = new ArrayList<>();
+
+        void set(List<RequestModels.Request> next) {
+            items = next;
+            notifyDataSetChanged();
+        }
+
+        class Holder extends RecyclerView.ViewHolder {
+            final ItemRequestQueueBinding b;
+
+            Holder(ItemRequestQueueBinding b) {
+                super(b.getRoot());
+                this.b = b;
+            }
+        }
+
+        @NonNull
+        @Override
+        public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            return new Holder(ItemRequestQueueBinding.inflate(LayoutInflater.from(parent.getContext()), parent, false));
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull Holder h, int position) {
+            RequestModels.Request item = items.get(position);
+            RequestModels.Pipeline p = item.pipeline;
+            h.b.queueTitle.setText(item.title);
+            h.b.queueArtist.setText(join(item.artist, item.editionLabel));
+            loadCover(h.b.queueCover, item.imageUrl);
+
+            boolean failed = "failed".equals(item.status) || "error".equals(item.status) || (p != null && p.failed);
+            boolean stuck = p != null && p.stuck;
+            String stage = failed ? "failed" : (p != null && p.stage != null ? p.stage : item.status);
+            int percent = p != null ? (int) Math.round(p.percent) : ("available".equals(item.status) ? 100 : 0);
+            String tracks = p != null && p.trackCount > 0 ? p.trackFiles + "/" + p.trackCount : null;
+            h.b.queueStage.setText(join(stage.toUpperCase(Locale.ROOT), stuck ? "STUCK" : null,
+                    "available".equals(stage) || failed ? null : percent + "%", tracks));
+            int accent = MaterialColors.getColor(h.b.getRoot(), androidx.appcompat.R.attr.colorPrimary);
+            int muted = MaterialColors.getColor(h.b.getRoot(), com.google.android.material.R.attr.colorOnSurfaceVariant);
+            int error = MaterialColors.getColor(h.b.getRoot(), androidx.appcompat.R.attr.colorError);
+            h.b.queueStage.setTextColor(failed ? error : ("available".equals(stage) ? muted : accent));
+            h.b.queueProgress.setProgressCompat(percent, false);
+            String detail = failed && item.failureReason != null ? item.failureReason
+                    : ("available".equals(stage) || p == null ? null : p.detail);
+            h.b.queueDetail.setText(detail);
+            h.b.queueDetail.setVisibility(TextUtils.isEmpty(detail) ? View.GONE : View.VISIBLE);
+
+            h.b.queueRetry.setVisibility(failed || stuck ? View.VISIBLE : View.GONE);
+            h.b.queueRetry.setOnClickListener(v -> queueAction(item, false));
+            h.b.getRoot().setOnLongClickListener(v -> {
+                PopupMenu menu = new PopupMenu(v.getContext(), v);
+                menu.getMenu().add(R.string.requests_button_remove);
+                menu.setOnMenuItemClickListener(m -> {
+                    queueAction(item, true);
+                    return true;
+                });
+                menu.show();
+                return true;
+            });
+        }
+
+        @Override
+        public int getItemCount() {
+            return items.size();
+        }
+    }
+}

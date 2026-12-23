@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Default theme settings, overridable per product flavor (e.g. src/dion/res/values/theme_defaults.xml). -->
+<resources>
+    <string name="default_theme" translatable="false">default</string>
+    <bool name="default_dynamic_color_accent">true</bool>
+    <bool name="default_dark_theme_black">false</bool>
+    <bool name="default_music_directory_section_visible">true</bool>
+    <!-- Library album/artist sections: 0 = horizontal row (upstream), N = vertical grid with N columns -->
+    <integer name="library_album_grid_columns">0</integer>
+    <integer name="library_artist_grid_columns">0</integer>
+    <bool name="header_title_all_caps">false</bool>
+</resources>

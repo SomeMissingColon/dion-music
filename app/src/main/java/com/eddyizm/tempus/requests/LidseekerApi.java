@@ -1,0 +1,144 @@
+package com.eddyizm.tempus.requests;
+
+import androidx.annotation.Nullable;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.reflect.TypeToken;
+
+import java.io.IOException;
+import java.lang.reflect.Type;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+
+import okhttp3.HttpUrl;
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+
+/** Blocking client for the Lidseeker request server. Call off the main thread. */
+public final class LidseekerApi {
+    private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
+    private static final OkHttpClient HTTP = new OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .build();
+    private static final Gson GSON = new Gson();
+
+    public static class ApiException extends IOException {
+        public final int code;
+
+        ApiException(int code, String message) {
+            super(message);
+            this.code = code;
+        }
+    }
+
+    private LidseekerApi() {
+    }
+
+    /** Signs in and returns a token (does not store anything). */
+    public static String login(String baseUrl, String username, String password) throws IOException {
+        JsonObject body = new JsonObject();
+        body.addProperty("username", username);
+        body.addProperty("password", password);
+        Request req = new Request.Builder()
+                .url(baseUrl + "/api/auth/login")
+                .post(RequestBody.create(body.toString(), JSON))
+                .build();
+        try (Response res = HTTP.newCall(req).execute()) {
+            String text = res.body() != null ? res.body().string() : "";
+            if (!res.isSuccessful()) throw new ApiException(res.code(), errorMessage(res.code(), text));
+            RequestModels.Token token = GSON.fromJson(text, RequestModels.Token.class);
+            if (token == null || token.token == null) throw new ApiException(res.code(), "Not a Lidseeker server");
+            return token.token;
+        }
+    }
+
+    public static List<RequestModels.SearchResult> search(String term, String type) throws IOException {
+        HttpUrl url = HttpUrl.get(base() + "/api/search").newBuilder()
+                .addQueryParameter("term", term)
+                .addQueryParameter("type", type)
+                .build();
+        return call(new Request.Builder().url(url).get(), new TypeToken<List<RequestModels.SearchResult>>() {}.getType());
+    }
+
+    public static List<RequestModels.SearchResult> artistAlbums(String artistForeignId) throws IOException {
+        return call(new Request.Builder().url(base() + "/api/artist/" + artistForeignId + "/albums").get(),
+                new TypeToken<List<RequestModels.SearchResult>>() {}.getType());
+    }
+
+    public static RequestModels.Request request(RequestModels.SearchResult item) throws IOException {
+        RequestModels.RequestIn in = "track".equals(item.type)
+                ? new RequestModels.RequestIn("track", item.foreignId, item.albumForeignId)
+                : new RequestModels.RequestIn("album", item.foreignId, null);
+        return call(new Request.Builder().url(base() + "/api/request")
+                        .post(RequestBody.create(GSON.toJson(in), JSON)),
+                RequestModels.Request.class);
+    }
+
+    public static List<RequestModels.Request> requests() throws IOException {
+        return call(new Request.Builder().url(base() + "/api/requests").get(),
+                new TypeToken<List<RequestModels.Request>>() {}.getType());
+    }
+
+    public static RequestModels.ActionResult retry(int id) throws IOException {
+        return call(new Request.Builder().url(base() + "/api/requests/" + id + "/retry")
+                .post(RequestBody.create("{}", JSON)), RequestModels.ActionResult.class);
+    }
+
+    public static RequestModels.ActionResult remove(int id) throws IOException {
+        return call(new Request.Builder().url(base() + "/api/requests/" + id).delete(),
+                RequestModels.ActionResult.class);
+    }
+
+    private static String base() throws IOException {
+        String url = RequestsConfig.getUrl();
+        if (url == null) throw new ApiException(0, "No request server");
+        return url;
+    }
+
+    /** Sends with the stored token; on 401 signs in again once with the stored credentials. */
+    private static <T> T call(Request.Builder builder, Type type) throws IOException {
+        String token = RequestsConfig.getToken();
+        if (token == null) token = relogin();
+        try {
+            return execute(builder, token, type);
+        } catch (ApiException e) {
+            if (e.code != 401) throw e;
+            return execute(builder, relogin(), type);
+        }
+    }
+
+    private static String relogin() throws IOException {
+        String token = login(base(), RequestsConfig.getUsername(), RequestsConfig.getPassword());
+        RequestsConfig.setToken(token);
+        return token;
+    }
+
+    private static <T> T execute(Request.Builder builder, String token, Type type) throws IOException {
+        Request req = builder.header("Authorization", "Bearer " + token).build();
+        try (Response res = HTTP.newCall(req).execute()) {
+            String text = res.body() != null ? res.body().string() : "";
+            if (!res.isSuccessful()) throw new ApiException(res.code(), errorMessage(res.code(), text));
+            return GSON.fromJson(text, type);
+        }
+    }
+
+    /** FastAPI errors look like {"detail": "..."}; fall back to the status code. */
+    private static String errorMessage(int code, @Nullable String body) {
+        try {
+            JsonObject o = JsonParser.parseString(body).getAsJsonObject();
+            if (o.has("detail") && o.get("detail").isJsonPrimitive()) return o.get("detail").getAsString();
+        } catch (RuntimeException ignored) {
+            // not JSON
+        }
+        if (code == 401) return "Wrong username or password";
+        if (code == 404) return "Not a Lidseeker server";
+        if (code == 429) return "Too many requests, try again shortly";
+        return "Server error " + code;
+    }
+}

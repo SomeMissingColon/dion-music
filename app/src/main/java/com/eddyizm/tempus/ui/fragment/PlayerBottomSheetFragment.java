@@ -340,6 +340,8 @@ public class PlayerBottomSheetFragment extends Fragment {
                     (com.eddyizm.tempus.lan.LanRemoteSession.current().positionAt(android.os.SystemClock.elapsedRealtime()) / 1000), true);
             return;
         }
+        if (mediaBrowser.getDuration() > 0) com.eddyizm.tempus.util.PlaybackProgress.publishDuration(mediaBrowser.getDuration());
+        com.eddyizm.tempus.util.PlaybackProgress.publishPosition(mediaBrowser.getCurrentPosition());
         if (bind != null)
             bind.playerHeaderLayout.playerHeaderSeekBar.setProgress((int) (mediaBrowser.getCurrentPosition() / 1000), true);
     }
@@ -410,6 +412,7 @@ public class PlayerBottomSheetFragment extends Fragment {
             bind.playerHeaderLayout.playerHeaderRewindMediaButton.setVisibility(View.GONE);
             bind.playerHeaderLayout.playerHeaderFastForwardMediaButton.setVisibility(View.GONE);
             bind.playerHeaderLayout.playerHeaderBookmarkMediaButton.setVisibility(View.GONE);
+            com.eddyizm.tempus.util.PlaybackProgress.publishDuration(state.getDuration());
             bind.playerHeaderLayout.playerHeaderSeekBar.setMax((int) (state.getDuration() / 1000));
             bind.playerHeaderLayout.playerHeaderSeekBar.setProgress((int) (state.getPosition() / 1000));
             if (!Objects.equals(remoteCover, state.getCoverId())) {
