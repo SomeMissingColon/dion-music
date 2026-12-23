@@ -306,7 +306,25 @@ public class RequestFragment extends Fragment {
     private void search(String term) {
         lastTerm = term;
         String type = selectedType();
-        load(type, () -> LidseekerApi.search(term, type), () -> search(term));
+        if ("track".equals(type)) {
+            // exact artist + title first, then the plain term with retries; rows ranked (SongSearch)
+            load((sleeper, listener, cancelled) -> SongSearch.run(term, t -> LidseekerApi.search(t, type),
+                    sleeper, listener, cancelled), () -> search(term));
+        } else {
+            load(single(type, () -> LidseekerApi.search(term, type)), () -> search(term));
+        }
+    }
+
+    /** Artist and album searches and artist pages: the server's list as is (no retries for these types). */
+    private static Runner single(String type, SongSearchRetry.Call<RequestModels.SearchResult> call) {
+        return (sleeper, listener, cancelled) -> new SongSearch.Result(
+                SongSearchRetry.run(type, call, sleeper, listener, cancelled), true, 0);
+    }
+
+    /** A search or artist load, run on the io pool with the fragment's sleeper, attempt lines and cancel check. */
+    private interface Runner {
+        SongSearch.Result run(SongSearchRetry.Sleeper sleeper, SongSearchRetry.Listener listener,
+                              SongSearchRetry.Cancelled cancelled);
     }
 
     private void openArtist(RequestModels.SearchResult artist) {
@@ -314,7 +332,7 @@ public class RequestFragment extends Fragment {
         bind.backTitle.setText(artist.title);
         bind.backRow.setVisibility(View.VISIBLE);
         backToSearch.setEnabled(true);
-        load("artist_albums", () -> LidseekerApi.artistAlbums(artist.foreignId), () -> openArtist(artist));
+        load(single("artist_albums", () -> LidseekerApi.artistAlbums(artist.foreignId)), () -> openArtist(artist));
     }
 
     private void closeArtist() {
@@ -338,10 +356,11 @@ public class RequestFragment extends Fragment {
     }
 
     /**
-     * Runs a search or artist load. Song searches that come back empty are retried (SongSearchRetry);
-     * a newer load, a type switch, the queue tab or a destroyed view cancels the pending attempts.
+     * Runs a search or artist load. Song searches try exact artist + title, then retry empty plain searches
+     * (SongSearch, SongSearchRetry); a newer load, a type switch, the queue tab or a destroyed view cancels
+     * the pending attempts.
      */
-    private void load(String type, SongSearchRetry.Call<RequestModels.SearchResult> loader, Runnable again) {
+    private void load(Runner runner, Runnable again) {
         int generation = ++searchGeneration;
         lastLoad = again;
         rerunOnReturn = false;
@@ -359,15 +378,16 @@ public class RequestFragment extends Fragment {
             setSearchStatus(getString(R.string.requests_song_attempt, attempt, max), false);
         });
         io.execute(() -> {
-            SongSearchRetry.Outcome<RequestModels.SearchResult> outcome =
-                    SongSearchRetry.run(type, loader, sleeper, attempts, cancelled);
+            SongSearch.Result result = runner.run(sleeper, attempts, cancelled);
+            SongSearchRetry.Outcome<RequestModels.SearchResult> outcome = result.outcome;
             main.post(() -> {
                 if (bind == null || generation != searchGeneration) return;
                 searchLoading = false;
                 if (!isQueueTab()) bind.loading.setVisibility(View.INVISIBLE);
                 switch (outcome.kind) {
                     case RESULTS:
-                        setSearchStatus(null, false);
+                        // song rows with no exact artist + title match: say how to get one
+                        setSearchStatus(result.exact ? null : getString(R.string.requests_song_no_exact), false);
                         results.set(outcome.items);
                         bind.resultsList.scrollToPosition(0);
                         break;

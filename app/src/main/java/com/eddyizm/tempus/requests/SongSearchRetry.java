@@ -66,7 +66,11 @@ public final class SongSearchRetry {
     }
 
     public static <T> Outcome<T> run(String type, Call<T> call, Sleeper sleeper, Listener listener, Cancelled cancelled) {
-        int max = maxAttempts(type);
+        return run(maxAttempts(type), call, sleeper, listener, cancelled);
+    }
+
+    /** Same policy with an explicit attempt limit (e.g. the 2-attempt artist + title phase of a song search). */
+    public static <T> Outcome<T> run(int max, Call<T> call, Sleeper sleeper, Listener listener, Cancelled cancelled) {
         for (int attempt = 1; attempt <= max; attempt++) {
             if (attempt > 1) {
                 if (cancelled.get()) return new Outcome<>(Kind.CANCELLED, Collections.emptyList(), attempt - 1, null);
