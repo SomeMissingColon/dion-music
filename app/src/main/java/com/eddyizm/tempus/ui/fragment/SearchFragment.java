@@ -24,6 +24,8 @@ import com.eddyizm.tempus.R;
 import com.eddyizm.tempus.databinding.FragmentSearchBinding;
 import com.eddyizm.tempus.helper.recyclerview.CustomLinearSnapHelper;
 import com.eddyizm.tempus.interfaces.ClickCallback;
+import com.eddyizm.tempus.requests.RequestFragment;
+import com.eddyizm.tempus.requests.RequestsConfig;
 import com.eddyizm.tempus.service.MediaManager;
 import com.eddyizm.tempus.service.MediaService;
 import com.eddyizm.tempus.subsonic.models.Playlist;
@@ -275,7 +277,7 @@ public class SearchFragment extends Fragment implements ClickCallback {
                 }
 
                 if (sectionsThatMatchedTheQuery == 0) {
-                    bind.emptyResponseContainer.setVisibility(View.VISIBLE);
+                    showEmptyResponse(query);
                 } else {
                     bind.emptyResponseContainer.setVisibility(View.GONE);
                 }
@@ -283,6 +285,23 @@ public class SearchFragment extends Fragment implements ClickCallback {
         });
 
         bind.searchResultLayout.setVisibility(View.VISIBLE);
+    }
+
+    private void showEmptyResponse(String query) {
+        boolean illustration = getResources().getBoolean(R.bool.search_empty_illustration);
+        bind.emptyResponseImage.setVisibility(illustration ? View.VISIBLE : View.GONE);
+        bind.emptyResponseDescription.setText(getString(R.string.search_empty_description, query));
+
+        // Requests are optional: offer the hand-off only where the flavor enables them and a server is connected
+        boolean canRequest = RequestsConfig.featureEnabled(requireContext()) && RequestsConfig.isConnected();
+        bind.emptyResponseRequest.setVisibility(canRequest ? View.VISIBLE : View.GONE);
+        bind.emptyResponseRequest.setOnClickListener(canRequest ? v -> {
+            Bundle args = new Bundle();
+            args.putString(RequestFragment.ARG_QUERY, query.trim());
+            Navigation.findNavController(requireView()).navigate(R.id.requestFragment, args);
+        } : null);
+
+        bind.emptyResponseContainer.setVisibility(View.VISIBLE);
     }
 
     private boolean isQueryValid(String query) {

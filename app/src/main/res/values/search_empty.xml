@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Library search empty state. Stock builds keep the illustration and the translated text; flavors can override. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <bool name="search_empty_illustration">true</bool>
+    <!-- Formatted with the query; the default ignores it. -->
+    <string name="search_empty_description">@string/search_description_empty_response</string>
+
+    <style name="SearchEmptyTitle" parent="LabelMedium" />
+</resources>

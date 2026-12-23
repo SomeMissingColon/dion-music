@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dion Music: library search empty state without illustration, showing the query (REQUEST button in SearchFragment). -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <bool name="search_empty_illustration">false</bool>
+    <string name="search_title_empty_response">No results</string>
+    <string name="search_empty_description">Not in library: \"%1$s\"</string>
+
+    <style name="SearchEmptyTitle" parent="TitleLarge" />
+</resources>

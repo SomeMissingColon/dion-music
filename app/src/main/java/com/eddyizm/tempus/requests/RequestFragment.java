@@ -39,6 +39,8 @@ import java.util.concurrent.Executors;
 
 /** Search MusicBrainz through a Lidseeker server, request albums or songs, and follow the queue. */
 public class RequestFragment extends Fragment {
+    /** Optional argument: a search term to fill in and run when the view is created (e.g. from library search). */
+    public static final String ARG_QUERY = "request_query";
     private static final long QUEUE_REFRESH_MS = 10_000;
 
     private FragmentRequestBinding bind;
@@ -127,6 +129,25 @@ public class RequestFragment extends Fragment {
 
         if (RequestsConfig.isConnected()) showMain();
         else showConnect();
+        runQueryArgument();
+    }
+
+    /** Runs the ARG_QUERY artist search once; the argument is removed so a recreated view doesn't repeat it. */
+    private void runQueryArgument() {
+        Bundle args = getArguments();
+        String term = args != null ? args.getString(ARG_QUERY) : null;
+        if (term == null) return;
+        args.remove(ARG_QUERY);
+        term = term.trim();
+        if (term.isEmpty() || !RequestsConfig.isConnected()) return;
+        bind.tabGroup.check(R.id.tab_search);
+        // Artist is the fast lookup (album search can take 20+ s); clear lastTerm so the type switch doesn't search too
+        lastTerm = "";
+        closeArtist();
+        bind.typeGroup.check(R.id.type_artist);
+        bind.searchInput.setText(term);
+        bind.searchInput.setSelection(term.length());
+        search(term);
     }
 
     @Override
