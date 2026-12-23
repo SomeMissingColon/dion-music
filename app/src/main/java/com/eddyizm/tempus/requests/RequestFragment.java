@@ -51,8 +51,13 @@ public class RequestFragment extends Fragment {
 
     private String lastTerm = "";
     private String artistName;          // non-null while showing one artist's albums
-    private int searchGeneration;       // drops responses to superseded searches
+    private volatile int searchGeneration;  // drops responses and pending retries of superseded searches
     private boolean queueLoading;
+    private boolean searchLoading;      // a search or artist load is running
+    private Runnable lastLoad;          // re-runs the last search or artist open (RETRY)
+    private boolean rerunOnReturn;      // the last load was stopped by leaving the search tab or view
+    private CharSequence searchStatus;  // search tab status line, kept apart from the queue tab
+    private boolean searchRetryVisible;
 
     private final Runnable queueTick = new Runnable() {
         @Override
@@ -94,6 +99,9 @@ public class RequestFragment extends Fragment {
         bind.disconnectButton.setOnClickListener(v -> {
             RequestsConfig.clear();
             RequestsUi.syncTab(getActivity());
+            cancelLoad();
+            rerunOnReturn = false;
+            setSearchStatus(null, false);
             results.set(new ArrayList<>());
             queue.set(new ArrayList<>());
             showConnect();
@@ -108,17 +116,19 @@ public class RequestFragment extends Fragment {
         bind.typeGroup.addOnButtonCheckedListener((group, id, checked) -> {
             if (checked) RequestsConfig.setSearchType(selectedType());
             if (checked && !lastTerm.isEmpty()) {
-                closeArtist();
+                closeArtist(false);
                 search(lastTerm);
             }
         });
         bind.searchInput.setOnEditorActionListener((v, actionId, event) -> {
-            boolean enter = event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER && event.getAction() == KeyEvent.ACTION_DOWN;
-            if (actionId == EditorInfo.IME_ACTION_SEARCH || enter) {
+            boolean enterKey = event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER;
+            // consume the key-up too, or TextView sends the search action again (two searches per key press)
+            if (enterKey && event.getAction() != KeyEvent.ACTION_DOWN) return true;
+            if (actionId == EditorInfo.IME_ACTION_SEARCH || enterKey) {
                 String term = String.valueOf(bind.searchInput.getText()).trim();
                 if (!term.isEmpty()) {
                     hideKeyboard();
-                    closeArtist();
+                    closeArtist(false);
                     search(term);
                 }
                 return true;
@@ -126,24 +136,34 @@ public class RequestFragment extends Fragment {
             return false;
         });
         bind.backButton.setOnClickListener(v -> closeArtist());
+        bind.requestRetry.setOnClickListener(v -> {
+            if (lastLoad != null) lastLoad.run();
+        });
 
+        String handoff = takeQueryArgument();
+        if (handoff != null) rerunOnReturn = false;   // the hand-off search replaces a stopped one
         if (RequestsConfig.isConnected()) showMain();
         else showConnect();
-        runQueryArgument();
+        if (handoff != null) runQuery(handoff);
     }
 
-    /** Runs the ARG_QUERY artist search once; the argument is removed so a recreated view doesn't repeat it. */
-    private void runQueryArgument() {
+    /** Reads ARG_QUERY once; the argument is removed so a recreated view doesn't repeat it. */
+    @Nullable
+    private String takeQueryArgument() {
         Bundle args = getArguments();
         String term = args != null ? args.getString(ARG_QUERY) : null;
-        if (term == null) return;
+        if (term == null) return null;
         args.remove(ARG_QUERY);
         term = term.trim();
-        if (term.isEmpty() || !RequestsConfig.isConnected()) return;
+        return term.isEmpty() || !RequestsConfig.isConnected() ? null : term;
+    }
+
+    /** Runs a hand-off query as an artist search. */
+    private void runQuery(String term) {
         bind.tabGroup.check(R.id.tab_search);
         // Artist is the fast lookup (album search can take 20+ s); clear lastTerm so the type switch doesn't search too
         lastTerm = "";
-        closeArtist();
+        closeArtist(false);
         bind.typeGroup.check(R.id.type_artist);
         bind.searchInput.setText(term);
         bind.searchInput.setSelection(term.length());
@@ -169,6 +189,8 @@ public class RequestFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        if (searchLoading) rerunOnReturn = true;
+        cancelLoad();
         super.onDestroyView();
         bind = null;
     }
@@ -253,9 +275,23 @@ public class RequestFragment extends Fragment {
         bind.resultsList.setVisibility(queueTab ? View.GONE : View.VISIBLE);
         bind.queueList.setVisibility(queueTab ? View.VISIBLE : View.GONE);
         bind.statusText.setVisibility(View.GONE);
+        bind.requestRetry.setVisibility(View.GONE);
         backToSearch.setEnabled(!queueTab && artistName != null);
-        if (queueTab) loadQueue(true);
-        else if (results.getItemCount() == 0 && !lastTerm.isEmpty()) setStatus(getString(R.string.requests_no_results));
+        if (queueTab) {
+            if (searchLoading) {
+                // leaving the search tab stops a running search and its retries; it runs again on return
+                cancelLoad();
+                rerunOnReturn = true;
+            }
+            loadQueue(true);
+        } else if (rerunOnReturn && lastLoad != null) {
+            rerunOnReturn = false;
+            lastLoad.run();
+        } else {
+            rerunOnReturn = false;
+            bind.loading.setVisibility(searchLoading ? View.VISIBLE : View.INVISIBLE);
+            applySearchStatus();
+        }
     }
 
     // ---- search --------------------------------------------------------------------------
@@ -270,7 +306,7 @@ public class RequestFragment extends Fragment {
     private void search(String term) {
         lastTerm = term;
         String type = selectedType();
-        load(() -> LidseekerApi.search(term, type));
+        load(type, () -> LidseekerApi.search(term, type), () -> search(term));
     }
 
     private void openArtist(RequestModels.SearchResult artist) {
@@ -278,46 +314,79 @@ public class RequestFragment extends Fragment {
         bind.backTitle.setText(artist.title);
         bind.backRow.setVisibility(View.VISIBLE);
         backToSearch.setEnabled(true);
-        load(() -> LidseekerApi.artistAlbums(artist.foreignId));
+        load("artist_albums", () -> LidseekerApi.artistAlbums(artist.foreignId), () -> openArtist(artist));
     }
 
     private void closeArtist() {
+        closeArtist(true);
+    }
+
+    /** Leaves the artist page; {@code reload} re-runs the last search (false when the caller searches anyway). */
+    private void closeArtist(boolean reload) {
         if (artistName == null) return;
         artistName = null;
         bind.backRow.setVisibility(View.GONE);
         backToSearch.setEnabled(false);
-        if (!lastTerm.isEmpty()) search(lastTerm);
+        if (reload && !lastTerm.isEmpty()) search(lastTerm);
     }
 
-    private interface Loader {
-        List<RequestModels.SearchResult> get() throws IOException;
+    /** Stops the running search or artist load: its result, attempt lines and retries are dropped. */
+    private void cancelLoad() {
+        searchGeneration++;
+        searchLoading = false;
+        if (bind != null && !isQueueTab()) bind.loading.setVisibility(View.INVISIBLE);
     }
 
-    private void load(Loader loader) {
+    /**
+     * Runs a search or artist load. Song searches that come back empty are retried (SongSearchRetry);
+     * a newer load, a type switch, the queue tab or a destroyed view cancels the pending attempts.
+     */
+    private void load(String type, SongSearchRetry.Call<RequestModels.SearchResult> loader, Runnable again) {
         int generation = ++searchGeneration;
+        lastLoad = again;
+        rerunOnReturn = false;
+        searchLoading = true;
         bind.loading.setVisibility(View.VISIBLE);
-        bind.statusText.setVisibility(View.GONE);
+        setSearchStatus(null, false);
         results.set(new ArrayList<>());
+        SongSearchRetry.Cancelled cancelled = () -> generation != searchGeneration;
+        SongSearchRetry.Sleeper sleeper = millis -> {
+            long end = System.currentTimeMillis() + millis;
+            while (!cancelled.get() && System.currentTimeMillis() < end) Thread.sleep(100);
+        };
+        SongSearchRetry.Listener attempts = (attempt, max) -> main.post(() -> {
+            if (bind == null || generation != searchGeneration) return;
+            setSearchStatus(getString(R.string.requests_song_attempt, attempt, max), false);
+        });
         io.execute(() -> {
-            List<RequestModels.SearchResult> items = null;
-            String error = null;
-            try {
-                items = loader.get();
-            } catch (IOException | RuntimeException e) {
-                error = e.getMessage();
-            }
-            List<RequestModels.SearchResult> finalItems = items;
-            String finalError = error;
+            SongSearchRetry.Outcome<RequestModels.SearchResult> outcome =
+                    SongSearchRetry.run(type, loader, sleeper, attempts, cancelled);
             main.post(() -> {
                 if (bind == null || generation != searchGeneration) return;
-                bind.loading.setVisibility(View.INVISIBLE);
-                if (finalError != null) {
-                    setStatus(finalError);
-                } else if (finalItems == null || finalItems.isEmpty()) {
-                    setStatus(getString(R.string.requests_no_results));
-                } else {
-                    results.set(finalItems);
-                    bind.resultsList.scrollToPosition(0);
+                searchLoading = false;
+                if (!isQueueTab()) bind.loading.setVisibility(View.INVISIBLE);
+                switch (outcome.kind) {
+                    case RESULTS:
+                        setSearchStatus(null, false);
+                        results.set(outcome.items);
+                        bind.resultsList.scrollToPosition(0);
+                        break;
+                    case EMPTY:
+                        if (outcome.attempts > 1) {
+                            setSearchStatus(getString(R.string.requests_song_no_results, outcome.attempts)
+                                    + "\n" + getString(R.string.requests_song_source), true);
+                        } else {
+                            setSearchStatus(getString(R.string.requests_no_results), false);
+                        }
+                        break;
+                    case ERROR:
+                        Exception e = outcome.error;
+                        String message = e != null && e.getMessage() != null ? e.getMessage()
+                                : (e != null ? e.getClass().getSimpleName() : "Error");
+                        setSearchStatus(message, true);
+                        break;
+                    default:
+                        break;
                 }
             });
         });
@@ -369,9 +438,8 @@ public class RequestFragment extends Fragment {
             String finalError = error;
             main.post(() -> {
                 queueLoading = false;
-                if (bind == null) return;
+                if (bind == null || !isQueueTab()) return;
                 bind.loading.setVisibility(View.INVISIBLE);
-                if (!isQueueTab()) return;
                 if (finalError != null) {
                     setStatus(finalError);
                 } else {
@@ -406,6 +474,19 @@ public class RequestFragment extends Fragment {
     private void setStatus(String text) {
         bind.statusText.setText(text);
         bind.statusText.setVisibility(View.VISIBLE);
+    }
+
+    /** Sets the search tab's status line and RETRY; shown only while the search tab is visible. */
+    private void setSearchStatus(@Nullable CharSequence text, boolean retry) {
+        searchStatus = text;
+        searchRetryVisible = retry;
+        if (bind != null && !isQueueTab()) applySearchStatus();
+    }
+
+    private void applySearchStatus() {
+        bind.statusText.setText(searchStatus);
+        bind.statusText.setVisibility(TextUtils.isEmpty(searchStatus) ? View.GONE : View.VISIBLE);
+        bind.requestRetry.setVisibility(searchRetryVisible ? View.VISIBLE : View.GONE);
     }
 
     private void hideKeyboard() {

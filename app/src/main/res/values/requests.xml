@@ -20,6 +20,9 @@
     <string name="requests_tracks_in_library">%1$d/%2$d in library</string>
     <string name="requests_song_album">Album: %1$s</string>
     <string name="requests_no_results">No results</string>
+    <string name="requests_song_attempt">Song search · attempt %1$d/%2$d</string>
+    <string name="requests_song_no_results">No results · %1$d attempts</string>
+    <string name="requests_song_source">Source: MusicBrainz · empty when overloaded</string>
     <string name="requests_queue_empty">No requests</string>
     <string name="requests_back">Back</string>
 
