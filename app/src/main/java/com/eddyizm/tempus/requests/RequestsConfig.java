@@ -41,6 +41,11 @@ public final class RequestsConfig {
     @Nullable public static String getPassword() { return prefs().getString(key("password"), null); }
     @Nullable public static String getToken() { return prefs().getString(key("token"), null); }
 
+    /** Last search type used (artist | album | track); artist is the fastest lookup. */
+    public static String getSearchType() { return prefs().getString("search_type", "artist"); }
+
+    public static void setSearchType(String type) { prefs().edit().putString("search_type", type).apply(); }
+
     public static void setToken(@Nullable String token) {
         prefs().edit().putString(key("token"), token).apply();
     }

@@ -187,7 +187,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                app:checkedButton="@id/type_album"
+                app:checkedButton="@id/type_artist"
                 app:selectionRequired="true"
                 app:singleSelection="true">
 

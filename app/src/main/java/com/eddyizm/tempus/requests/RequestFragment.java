@@ -100,7 +100,11 @@ public class RequestFragment extends Fragment {
         bind.tabGroup.addOnButtonCheckedListener((group, id, checked) -> {
             if (checked) showTab(id == R.id.tab_queue);
         });
+        String savedType = RequestsConfig.getSearchType();
+        bind.typeGroup.check("track".equals(savedType) ? R.id.type_song
+                : "album".equals(savedType) ? R.id.type_album : R.id.type_artist);
         bind.typeGroup.addOnButtonCheckedListener((group, id, checked) -> {
+            if (checked) RequestsConfig.setSearchType(selectedType());
             if (checked && !lastTerm.isEmpty()) {
                 closeArtist();
                 search(lastTerm);
