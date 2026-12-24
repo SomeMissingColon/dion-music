@@ -119,6 +119,8 @@ object Constants {
 
     const val PLAYABLE_MEDIA_LIMIT = 100
     const val PRE_PLAYABLE_MEDIA = 15
+    /** Bundle flag: TRACKS_OBJECT is the whole list, to queue around ITEM_POSITION. */
+    const val QUEUE_WHOLE_LIST = "queue_whole_list"
 
     const val HOME_SECTOR_DISCOVERY = "HOME_SECTOR_DISCOVERY"
     const val HOME_SECTOR_CONTINUE_LISTENING = "HOME_SECTOR_CONTINUE_LISTENING"

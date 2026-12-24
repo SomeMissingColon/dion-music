@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tapping a song row queues the whole list around it instead of a 100-song window. -->
+    <bool name="tap_queues_whole_list">false</bool>
+</resources>

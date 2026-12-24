@@ -338,6 +338,29 @@ public class QueueRepository {
         });
     }
 
+    /**
+     * Inserts the songs at {@code index} exactly as given, duplicates included, so the stored
+     * queue keeps matching a player that received the same insert. Unlike insertAll, nothing
+     * already in the queue is filtered out: a playlist can hold a song twice.
+     */
+    public void insertAllAt(List<Child> toAdd, int index) {
+        final List<Child> toAddCopy = new ArrayList<>(toAdd);
+        dbExecutor.execute(() -> {
+            List<Queue> media = new ArrayList<>(queueDao.getAllSimple());
+            int at = Math.max(0, Math.min(index, media.size()));
+
+            for (int i = 0; i < toAddCopy.size(); i++) {
+                media.add(at + i, new Queue(toAddCopy.get(i)));
+            }
+
+            for (int i = 0; i < media.size(); i++) {
+                media.get(i).setTrackOrder(i);
+            }
+
+            queueDao.replaceQueue(media);
+        });
+    }
+
     public void delete(int position) {
         dbExecutor.execute(() -> queueDao.delete(position));
     }
