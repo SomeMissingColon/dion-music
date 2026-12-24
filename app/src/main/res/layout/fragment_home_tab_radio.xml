@@ -74,11 +74,11 @@
 
         <TextView
             android:id="@+id/title_empty_description_label"
-            style="@style/LabelMedium"
+            style="@style/EmptyStateTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:paddingTop="12dp"
-            android:text="@string/radio_station_info_empty_title" />
+            android:text="@string/radio_empty_title" />
 
         <TextView
             android:id="@+id/subtitle_empty_description_label"
@@ -87,7 +87,7 @@
             android:layout_height="wrap_content"
             android:paddingStart="56dp"
             android:paddingEnd="56dp"
-            android:text="@string/radio_station_info_empty_subtitle" />
+            android:text="@string/radio_empty_subtitle" />
 
         <View
             style="@style/Divider"
@@ -102,6 +102,6 @@
             android:layout_height="wrap_content"
             android:background="?attr/selectableItemBackground"
             android:gravity="center"
-            android:text="@string/radio_station_info_empty_button" />
+            android:text="@string/radio_empty_hide_button" />
     </LinearLayout>
 </androidx.constraintlayout.widget.ConstraintLayout>

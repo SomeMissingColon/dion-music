@@ -58,6 +58,9 @@ public class App extends Application {
         instance = new App();
         context = getApplicationContext();
         preferences = PreferenceManager.getDefaultSharedPreferences(context);
+        Preferences.applySectionVisibilityDefaultsOnce(preferences,
+                getResources().getBoolean(R.bool.default_podcast_section_visible),
+                getResources().getBoolean(R.bool.default_radio_section_visible));
 
         ClientCertManager.setupSslSocketFactory(context);
 

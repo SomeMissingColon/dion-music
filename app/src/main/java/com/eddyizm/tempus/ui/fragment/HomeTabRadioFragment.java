@@ -16,6 +16,7 @@ import androidx.media3.session.MediaBrowser;
 import androidx.media3.session.SessionToken;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
+import com.eddyizm.tempus.R;
 import com.eddyizm.tempus.databinding.FragmentHomeTabRadioBinding;
 import com.eddyizm.tempus.interfaces.ClickCallback;
 import com.eddyizm.tempus.interfaces.RadioCallback;
@@ -96,6 +97,7 @@ public class HomeTabRadioFragment extends Fragment implements ClickCallback, Rad
         });
 
         bind.hideSectionButton.setOnClickListener(v -> Preferences.setRadioSectionHidden());
+        bind.emptyDescriptionImageView.setVisibility(getResources().getBoolean(R.bool.empty_state_illustration) ? View.VISIBLE : View.GONE);
     }
 
     private void initRadioStationView() {
