@@ -5,6 +5,9 @@
     <bool name="default_dynamic_color_accent">false</bool>
     <bool name="default_dark_theme_black">false</bool>
     <bool name="default_music_directory_section_visible">false</bool>
+    <!-- Podcast and Radio tabs on Home: off unless the user turns them on in Settings -->
+    <bool name="default_podcast_section_visible">false</bool>
+    <bool name="default_radio_section_visible">false</bool>
     <integer name="library_album_grid_columns">2</integer>
     <integer name="library_artist_grid_columns">3</integer>
     <bool name="header_title_all_caps">true</bool>

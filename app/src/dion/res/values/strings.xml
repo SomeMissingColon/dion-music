@@ -5,4 +5,8 @@
     <string name="widget_placeholder_subtitle">Open Dion Music</string>
     <string name="settings_about_summary">Dion Music is a Spotify-inspired build of Tempus, an open source and lightweight music client for Subsonic and Navidrome servers.</string>
     <string name="menu_search_label">Search</string>
+    <!-- Functional copy for empty states and toasts (B16/B23 sweep) -->
+    <string name="settings_shortcuts_manage_empty">None. Playlist or album menu &gt; Pin to app shortcuts</string>
+    <string name="song_list_page_all_empty">No songs. The server may not list all songs for an empty search.</string>
+    <string name="la_server_toast_connection_success">Connected</string>
 </resources>

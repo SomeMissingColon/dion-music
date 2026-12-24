@@ -74,6 +74,7 @@ object Preferences {
     private const val ROUNDED_CORNER_SIZE = "rounded_corner_size"
     private const val PODCAST_SECTION_VISIBILITY = "podcast_section_visibility"
     private const val RADIO_SECTION_VISIBILITY = "radio_section_visibility"
+    private const val SECTION_VISIBILITY_DEFAULTS_APPLIED = "section_visibility_defaults_applied"
     private const val AUTO_DOWNLOAD_LYRICS = "auto_download_lyrics"
     private const val MUSIC_DIRECTORY_SECTION_VISIBILITY = "music_directory_section_visibility"
     private const val REPLAY_GAIN_MODE = "replay_gain_mode"
@@ -805,7 +806,7 @@ object Preferences {
 
     @JvmStatic
     fun isPodcastSectionVisible(): Boolean {
-        return App.getInstance().preferences.getBoolean(PODCAST_SECTION_VISIBILITY, true)
+        return App.getInstance().preferences.getBoolean(PODCAST_SECTION_VISIBILITY, App.getContext().resources.getBoolean(R.bool.default_podcast_section_visible))
     }
 
     @JvmStatic
@@ -815,12 +816,28 @@ object Preferences {
 
     @JvmStatic
     fun isRadioSectionVisible(): Boolean {
-        return App.getInstance().preferences.getBoolean(RADIO_SECTION_VISIBILITY, true)
+        return App.getInstance().preferences.getBoolean(RADIO_SECTION_VISIBILITY, App.getContext().resources.getBoolean(R.bool.default_radio_section_visible))
     }
 
     @JvmStatic
     fun setRadioSectionHidden() {
         App.getInstance().preferences.edit().putBoolean(RADIO_SECTION_VISIBILITY, false).apply()
+    }
+
+    /**
+     * The Podcast/Radio switches used to have a hardcoded `true` default in the preference XML, and a
+     * switch saves its default the first time Settings is shown, so older installs have `true` stored
+     * without anyone choosing it. Where the flavor now hides a tab by default, drop that stored value
+     * once so the flavor default applies; the switch in Settings still turns the tab back on.
+     * Does nothing where both defaults are `true` (stock flavors).
+     */
+    @JvmStatic
+    fun applySectionVisibilityDefaultsOnce(prefs: android.content.SharedPreferences, podcastDefault: Boolean, radioDefault: Boolean) {
+        if ((podcastDefault && radioDefault) || prefs.getBoolean(SECTION_VISIBILITY_DEFAULTS_APPLIED, false)) return
+        val editor = prefs.edit()
+        if (!podcastDefault) editor.remove(PODCAST_SECTION_VISIBILITY)
+        if (!radioDefault) editor.remove(RADIO_SECTION_VISIBILITY)
+        editor.putBoolean(SECTION_VISIBILITY_DEFAULTS_APPLIED, true).apply()
     }
 
     @JvmStatic

@@ -5,6 +5,8 @@
     <bool name="default_dynamic_color_accent">true</bool>
     <bool name="default_dark_theme_black">false</bool>
     <bool name="default_music_directory_section_visible">true</bool>
+    <bool name="default_podcast_section_visible">true</bool>
+    <bool name="default_radio_section_visible">true</bool>
     <!-- Library album/artist sections: 0 = horizontal row (upstream), N = vertical grid with N columns -->
     <integer name="library_album_grid_columns">0</integer>
     <integer name="library_artist_grid_columns">0</integer>

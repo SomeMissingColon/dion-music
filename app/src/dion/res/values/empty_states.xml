@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dion Music: empty states without illustration, functional copy only (title + one how-to or fact line). -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <bool name="empty_state_illustration">false</bool>
+
+    <string name="download_empty_title">No downloads</string>
+    <string name="download_empty_subtitle">Album menu &gt; Download all</string>
+    <string name="podcast_empty_title">No podcast channels</string>
+    <string name="podcast_empty_subtitle">Server returned 0 channels</string>
+    <string name="podcast_empty_hide_button">Hide tab\nApplies after restart</string>
+    <string name="radio_empty_title">No radio stations</string>
+    <string name="radio_empty_subtitle">Server returned 0 stations</string>
+    <string name="radio_empty_hide_button">Hide tab\nApplies after restart</string>
+
+    <style name="EmptyStateTitle" parent="TitleLarge" />
+</resources>

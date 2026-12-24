@@ -113,6 +113,7 @@ public class DownloadFragment extends Fragment implements ClickCallback {
     }
 
     private void initDownloadedView() {
+        bind.emptyDescriptionImageView.setVisibility(getResources().getBoolean(R.bool.empty_state_illustration) ? View.VISIBLE : View.GONE);
         bind.downloadedRecyclerView.setHasFixedSize(true);
 
         downloadHorizontalAdapter = new DownloadHorizontalAdapter(this);

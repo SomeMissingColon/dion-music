@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Empty states of the Download tab and the Home Podcast/Radio tabs. Stock builds keep the illustration
+     and the translated text (the new names alias the existing strings); flavors can override. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <bool name="empty_state_illustration">true</bool>
+
+    <string name="download_empty_title">@string/download_info_empty_title</string>
+    <string name="download_empty_subtitle">@string/download_info_empty_subtitle</string>
+    <string name="podcast_empty_title">@string/podcast_info_empty_title</string>
+    <string name="podcast_empty_subtitle">@string/podcast_info_empty_subtitle</string>
+    <string name="podcast_empty_hide_button">@string/podcast_info_empty_button</string>
+    <string name="radio_empty_title">@string/radio_station_info_empty_title</string>
+    <string name="radio_empty_subtitle">@string/radio_station_info_empty_subtitle</string>
+    <string name="radio_empty_hide_button">@string/radio_station_info_empty_button</string>
+
+    <style name="EmptyStateTitle" parent="LabelMedium" />
+</resources>

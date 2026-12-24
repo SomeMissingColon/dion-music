@@ -102,6 +102,7 @@ public class HomeTabPodcastFragment extends Fragment implements ClickCallback, P
 
         bind.podcastChannelsTextViewClickable.setOnClickListener(v -> activity.navController.navigate(R.id.action_homeFragment_to_podcastChannelCatalogueFragment));
         bind.hideSectionButton.setOnClickListener(v -> Preferences.setPodcastSectionHidden());
+        bind.emptyDescriptionImageView.setVisibility(getResources().getBoolean(R.bool.empty_state_illustration) ? View.VISIBLE : View.GONE);
     }
 
     private void initPodcastView() {

@@ -131,13 +131,13 @@
 
         <SwitchPreference
             android:title="@string/settings_podcast"
-            android:defaultValue="true"
+            android:defaultValue="@bool/default_podcast_section_visible"
             android:summary="@string/settings_podcast_summary"
             android:key="podcast_section_visibility" />
 
         <SwitchPreference
             android:title="@string/settings_radio"
-            android:defaultValue="true"
+            android:defaultValue="@bool/default_radio_section_visible"
             android:summary="@string/settings_radio_summary"
             android:key="radio_section_visibility" />
 
