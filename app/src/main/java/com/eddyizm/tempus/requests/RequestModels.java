@@ -29,6 +29,37 @@ public final class RequestModels {
         public String albumForeignId;  // track only: the album a song request brings in
         public String albumTitle;
         public String artistForeignId;
+
+        // B37: song rows from the gate's Deezer search (never in Lidseeker's JSON; transient keeps Gson away)
+        public transient boolean deezer;
+        public transient String deezerArtistId;
+        public transient String deezerAlbumId;
+        public transient boolean matching;  // REQUEST tapped, album being resolved
+    }
+
+    /** Gate song search answer: {@code GET <request server>/dion/songsearch?q=}. */
+    @Keep
+    public static class GateSongs {
+        public String source;
+        public boolean cached;
+        public List<GateSong> items;
+    }
+
+    /** One Deezer hit as the gate relays it; {@code cover} is a server-relative path ("/dion/cover/<md5>"). */
+    @Keep
+    public static class GateSong {
+        public String id;
+        public String title;
+        public String titleShort;
+        public String titleVersion;
+        public String artist;
+        public String artistId;
+        public String album;
+        public String albumId;
+        public String cover;
+        public Long rank;
+        public Integer duration;
+        public String isrc;
     }
 
     @Keep

@@ -25,6 +25,10 @@
     <string name="requests_song_no_exact">No exact artist + title match · add the artist name</string>
     <string name="requests_song_source">Source: MusicBrainz · empty when overloaded</string>
     <string name="requests_queue_empty">No requests</string>
+    <string name="requests_source_musicbrainz">Source: MusicBrainz</string>
+    <string name="requests_album_no_exact">No exact album match · pick one</string>
+    <string name="requests_tag_matching">Matching</string>
+    <string name="requests_in_library_album">In library: %1$s</string>
     <string name="requests_back">Back</string>
 
     <string name="requests_connect_title">Request server</string>

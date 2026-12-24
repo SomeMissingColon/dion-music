@@ -23,6 +23,8 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.model.GlideUrl;
+import com.bumptech.glide.load.model.LazyHeaders;
 import com.eddyizm.tempus.R;
 import com.eddyizm.tempus.databinding.FragmentRequestBinding;
 import com.eddyizm.tempus.databinding.ItemRequestQueueBinding;
@@ -34,6 +36,8 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -42,6 +46,8 @@ public class RequestFragment extends Fragment {
     /** Optional argument: a search term to fill in and run when the view is created (e.g. from library search). */
     public static final String ARG_QUERY = "request_query";
     private static final long QUEUE_REFRESH_MS = 10_000;
+    /** Album resolutions of Deezer rows for the session, per Deezer artist + album (no second search). */
+    private static final Map<String, AlbumResolver.Outcome> RESOLVED = new ConcurrentHashMap<>();
 
     private FragmentRequestBinding bind;
     private final ExecutorService io = Executors.newFixedThreadPool(2);
@@ -58,6 +64,11 @@ public class RequestFragment extends Fragment {
     private boolean rerunOnReturn;      // the last load was stopped by leaving the search tab or view
     private CharSequence searchStatus;  // search tab status line, kept apart from the queue tab
     private boolean searchRetryVisible;
+    private int resolving;              // album resolutions running (REQUEST on Deezer song rows)
+    private boolean candidatesOpen;     // showing album candidates for a Deezer row with no exact match
+    private List<RequestModels.SearchResult> songRows;  // the song list kept while candidates show
+    private CharSequence songStatus;
+    private boolean songRetry;
 
     private final Runnable queueTick = new Runnable() {
         @Override
@@ -276,7 +287,7 @@ public class RequestFragment extends Fragment {
         bind.queueList.setVisibility(queueTab ? View.VISIBLE : View.GONE);
         bind.statusText.setVisibility(View.GONE);
         bind.requestRetry.setVisibility(View.GONE);
-        backToSearch.setEnabled(!queueTab && artistName != null);
+        backToSearch.setEnabled(!queueTab && (artistName != null || candidatesOpen));
         if (queueTab) {
             if (searchLoading) {
                 // leaving the search tab stops a running search and its retries; it runs again on return
@@ -307,9 +318,13 @@ public class RequestFragment extends Fragment {
         lastTerm = term;
         String type = selectedType();
         if ("track".equals(type)) {
-            // exact artist + title first, then the plain term with retries; rows ranked (SongSearch)
-            load((sleeper, listener, cancelled) -> SongSearch.run(term, t -> LidseekerApi.search(t, type),
-                    sleeper, listener, cancelled), () -> search(term));
+            // the gate's Deezer search first (one call); else exact artist + title, then the plain term with
+            // retries, rows ranked (SongSearch, the MusicBrainz path)
+            String server = RequestsConfig.getUrl();
+            load((sleeper, listener, cancelled) -> SongSources.run(term, server, LidseekerApi::gateSongSearch,
+                    path -> server + path,
+                    () -> SongSearch.run(term, t -> LidseekerApi.search(t, type), sleeper, listener, cancelled),
+                    cancelled), () -> search(term));
         } else {
             load(single(type, () -> LidseekerApi.search(term, type)), () -> search(term));
         }
@@ -317,14 +332,14 @@ public class RequestFragment extends Fragment {
 
     /** Artist and album searches and artist pages: the server's list as is (no retries for these types). */
     private static Runner single(String type, SongSearchRetry.Call<RequestModels.SearchResult> call) {
-        return (sleeper, listener, cancelled) -> new SongSearch.Result(
-                SongSearchRetry.run(type, call, sleeper, listener, cancelled), true, 0);
+        return (sleeper, listener, cancelled) -> new SongSources.Result(new SongSearch.Result(
+                SongSearchRetry.run(type, call, sleeper, listener, cancelled), true, 0), false, 0);
     }
 
     /** A search or artist load, run on the io pool with the fragment's sleeper, attempt lines and cancel check. */
     private interface Runner {
-        SongSearch.Result run(SongSearchRetry.Sleeper sleeper, SongSearchRetry.Listener listener,
-                              SongSearchRetry.Cancelled cancelled);
+        SongSources.Result run(SongSearchRetry.Sleeper sleeper, SongSearchRetry.Listener listener,
+                               SongSearchRetry.Cancelled cancelled);
     }
 
     private void openArtist(RequestModels.SearchResult artist) {
@@ -339,8 +354,23 @@ public class RequestFragment extends Fragment {
         closeArtist(true);
     }
 
-    /** Leaves the artist page; {@code reload} re-runs the last search (false when the caller searches anyway). */
+    /**
+     * Leaves the artist page; {@code reload} re-runs the last search (false when the caller searches anyway).
+     * Leaving the candidates page shows the kept song list again, with no new search.
+     */
     private void closeArtist(boolean reload) {
+        if (candidatesOpen) {
+            candidatesOpen = false;
+            bind.backRow.setVisibility(View.GONE);
+            backToSearch.setEnabled(false);
+            List<RequestModels.SearchResult> rows = songRows;
+            songRows = null;
+            if (reload && rows != null) {
+                results.set(rows);
+                setSearchStatus(songStatus, songRetry);
+            }
+            return;
+        }
         if (artistName == null) return;
         artistName = null;
         bind.backRow.setVisibility(View.GONE);
@@ -352,7 +382,7 @@ public class RequestFragment extends Fragment {
     private void cancelLoad() {
         searchGeneration++;
         searchLoading = false;
-        if (bind != null && !isQueueTab()) bind.loading.setVisibility(View.INVISIBLE);
+        updateLoading();
     }
 
     /**
@@ -377,17 +407,23 @@ public class RequestFragment extends Fragment {
             if (bind == null || generation != searchGeneration) return;
             setSearchStatus(getString(R.string.requests_song_attempt, attempt, max), false);
         });
+        boolean songSearch = "track".equals(selectedType()) && artistName == null;
         io.execute(() -> {
-            SongSearch.Result result = runner.run(sleeper, attempts, cancelled);
+            SongSources.Result sourced = runner.run(sleeper, attempts, cancelled);
+            SongSearch.Result result = sourced.search;
             SongSearchRetry.Outcome<RequestModels.SearchResult> outcome = result.outcome;
+            // the MusicBrainz path of a song search says so; Deezer rows have no source line
+            boolean musicBrainz = songSearch && !sourced.deezer;
             main.post(() -> {
                 if (bind == null || generation != searchGeneration) return;
+                String source = musicBrainz ? getString(R.string.requests_source_musicbrainz) : null;
                 searchLoading = false;
-                if (!isQueueTab()) bind.loading.setVisibility(View.INVISIBLE);
+                updateLoading();
                 switch (outcome.kind) {
                     case RESULTS:
                         // song rows with no exact artist + title match: say how to get one
-                        setSearchStatus(result.exact ? null : getString(R.string.requests_song_no_exact), false);
+                        setSearchStatus(lines(result.exact ? null : getString(R.string.requests_song_no_exact),
+                                source), false);
                         results.set(outcome.items);
                         bind.resultsList.scrollToPosition(0);
                         break;
@@ -396,14 +432,14 @@ public class RequestFragment extends Fragment {
                             setSearchStatus(getString(R.string.requests_song_no_results, outcome.attempts)
                                     + "\n" + getString(R.string.requests_song_source), true);
                         } else {
-                            setSearchStatus(getString(R.string.requests_no_results), false);
+                            setSearchStatus(lines(getString(R.string.requests_no_results), source), false);
                         }
                         break;
                     case ERROR:
                         Exception e = outcome.error;
                         String message = e != null && e.getMessage() != null ? e.getMessage()
                                 : (e != null ? e.getClass().getSimpleName() : "Error");
-                        setSearchStatus(message, true);
+                        setSearchStatus(lines(message, source), true);
                         break;
                     default:
                         break;
@@ -438,6 +474,114 @@ public class RequestFragment extends Fragment {
                 Toast.makeText(context, getString(R.string.requests_requested_album, album), Toast.LENGTH_SHORT).show();
             });
         });
+    }
+
+    // ---- REQUEST on a Deezer song row (B37) ---------------------------------------------
+
+    private static String albumKey(RequestModels.SearchResult item) {
+        return item.deezerArtistId + "|" + item.deezerAlbumId + "|" + item.artist + "|" + item.albumTitle;
+    }
+
+    /** Finds the row's album on the request server, then requests it, marks it, or offers candidates. */
+    private void resolveAlbum(RequestModels.SearchResult item) {
+        String key = albumKey(item);
+        int generation = searchGeneration;
+        AlbumResolver.Outcome cached = RESOLVED.get(key);
+        if (cached != null) {
+            applyResolution(item, key, cached, generation);
+            return;
+        }
+        results.setMatching(key, true);
+        resolving++;
+        updateLoading();
+        io.execute(() -> {
+            AlbumResolver.Outcome outcome = AlbumResolver.resolve(item.artist, item.albumTitle,
+                    term -> LidseekerApi.search(term, "album"));
+            if (outcome.kind != AlbumResolver.Kind.ERROR) RESOLVED.put(key, outcome);
+            main.post(() -> {
+                resolving--;
+                results.setMatching(key, false);
+                if (bind == null) return;
+                updateLoading();
+                applyResolution(item, key, outcome, generation);
+            });
+        });
+    }
+
+    private void applyResolution(RequestModels.SearchResult item, String key, AlbumResolver.Outcome outcome,
+                                 int generation) {
+        Context context = getContext();
+        if (context == null) return;
+        AlbumResolver.Kind kind = outcome.match != null ? outcome.current() : outcome.kind;
+        switch (kind) {
+            case IN_LIBRARY:
+                results.markAlbum(key, true);
+                Toast.makeText(context, getString(R.string.requests_in_library_album, outcome.match.title),
+                        Toast.LENGTH_SHORT).show();
+                break;
+            case REQUESTED:
+                results.markAlbum(key, false);
+                break;
+            case REQUEST:
+                results.markAlbum(key, false);   // lock the rows while the call runs
+                requestMatch(outcome.match, key);
+                break;
+            case CANDIDATES:
+                // only while that song list is still on screen
+                if (generation == searchGeneration && !candidatesOpen && artistName == null && results.contains(item)) {
+                    openCandidates(item, outcome.candidates);
+                }
+                break;
+            case ERROR:
+            default:
+                Exception e = outcome.error;
+                String message = e != null && e.getMessage() != null ? e.getMessage()
+                        : (e != null ? e.getClass().getSimpleName() : "Error");
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show();
+                break;
+        }
+    }
+
+    /** Requests a resolved album (type album, the same call as the Album tab). */
+    private void requestMatch(RequestModels.SearchResult album, String key) {
+        io.execute(() -> {
+            String error = null;
+            RequestModels.Request created = null;
+            try {
+                created = LidseekerApi.request(album);
+            } catch (IOException | RuntimeException e) {
+                error = e.getMessage();
+            }
+            String finalError = error;
+            RequestModels.Request finalCreated = created;
+            main.post(() -> {
+                if (finalError == null) album.requested = true;
+                else results.unmarkAlbum(key);
+                Context context = getContext();
+                if (context == null) return;
+                if (finalError != null) {
+                    Toast.makeText(context, finalError, Toast.LENGTH_LONG).show();
+                    return;
+                }
+                String title = finalCreated != null && finalCreated.title != null ? finalCreated.title : album.title;
+                Toast.makeText(context, getString(R.string.requests_requested_album, title), Toast.LENGTH_SHORT).show();
+            });
+        });
+    }
+
+    /** Album rows to pick from, built like the artist page; Back shows the song list again. */
+    private void openCandidates(RequestModels.SearchResult song, List<RequestModels.SearchResult> candidates) {
+        songRows = results.items;
+        songStatus = searchStatus;
+        songRetry = searchRetryVisible;
+        candidatesOpen = true;
+        bind.backTitle.setText(join(song.artist, song.albumTitle));
+        bind.backRow.setVisibility(View.VISIBLE);
+        backToSearch.setEnabled(true);
+        setSearchStatus(lines(getString(R.string.requests_album_no_exact),
+                candidates.isEmpty() ? getString(R.string.requests_no_results) : null), false);
+        results.set(new ArrayList<>(candidates));
+        bind.resultsList.scrollToPosition(0);
     }
 
     // ---- queue ---------------------------------------------------------------------------
@@ -509,6 +653,24 @@ public class RequestFragment extends Fragment {
         bind.requestRetry.setVisibility(searchRetryVisible ? View.VISIBLE : View.GONE);
     }
 
+    /** The progress bar runs while a search, an artist load or an album resolution is running. */
+    private void updateLoading() {
+        if (bind == null || isQueueTab()) return;
+        bind.loading.setVisibility(searchLoading || resolving > 0 ? View.VISIBLE : View.INVISIBLE);
+    }
+
+    /** Non-empty lines joined by newlines; null when there are none. */
+    @Nullable
+    private static String lines(String... parts) {
+        StringBuilder out = new StringBuilder();
+        for (String part : parts) {
+            if (TextUtils.isEmpty(part)) continue;
+            if (out.length() > 0) out.append('\n');
+            out.append(part);
+        }
+        return out.length() > 0 ? out.toString() : null;
+    }
+
     private void hideKeyboard() {
         InputMethodManager imm = (InputMethodManager) requireContext().getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null && getView() != null) imm.hideSoftInputFromWindow(getView().getWindowToken(), 0);
@@ -518,6 +680,11 @@ public class RequestFragment extends Fragment {
         if (TextUtils.isEmpty(url)) {
             Glide.with(this).clear(view);
             view.setImageDrawable(null);
+        } else if (url.contains("/dion/cover/") && LidseekerApi.token() != null) {
+            // gate covers need the request server login, like the song search itself
+            GlideUrl authed = new GlideUrl(url, new LazyHeaders.Builder()
+                    .addHeader("Authorization", "Bearer " + LidseekerApi.token()).build());
+            Glide.with(this).load(authed).centerCrop().into(view);
         } else {
             Glide.with(this).load(url).centerCrop().into(view);
         }
@@ -550,6 +717,36 @@ public class RequestFragment extends Fragment {
                 if (r == item || album != null && (album.equals(r.foreignId) || album.equals(r.albumForeignId))) {
                     r.requested = true;
                 }
+            }
+            notifyDataSetChanged();
+        }
+
+        boolean contains(RequestModels.SearchResult item) {
+            return items.contains(item);
+        }
+
+        /** Deezer rows of one album: MATCHING while it is resolved. */
+        void setMatching(String key, boolean matching) {
+            for (RequestModels.SearchResult r : items) {
+                if (r.deezer && key.equals(albumKey(r))) r.matching = matching;
+            }
+            notifyDataSetChanged();
+        }
+
+        /** Deezer rows of one album: IN LIBRARY ({@code inLibrary}) or REQUESTED. */
+        void markAlbum(String key, boolean inLibrary) {
+            for (RequestModels.SearchResult r : items) {
+                if (!r.deezer || !key.equals(albumKey(r))) continue;
+                if (inLibrary) r.inLibrary = true;
+                else r.requested = true;
+            }
+            notifyDataSetChanged();
+        }
+
+        /** A failed request: REQUEST comes back on that album's rows. */
+        void unmarkAlbum(String key) {
+            for (RequestModels.SearchResult r : items) {
+                if (r.deezer && key.equals(albumKey(r))) r.requested = false;
             }
             notifyDataSetChanged();
         }
@@ -589,10 +786,14 @@ public class RequestFragment extends Fragment {
 
             int muted = MaterialColors.getColor(h.b.getRoot(), com.google.android.material.R.attr.colorOnSurfaceVariant);
             int accent = MaterialColors.getColor(h.b.getRoot(), androidx.appcompat.R.attr.colorPrimary);
-            boolean canRequest = !artist && !item.inLibrary && !item.requested
-                    && (!track || item.albumForeignId != null);
+            boolean canRequest = !artist && !item.inLibrary && !item.requested && !item.matching
+                    && (!track || item.deezer || item.albumForeignId != null);
             h.b.resultRequest.setVisibility(canRequest ? View.VISIBLE : View.GONE);
-            if (item.inLibrary) {
+            if (item.matching) {
+                h.b.resultTag.setText(R.string.requests_tag_matching);
+                h.b.resultTag.setTextColor(muted);
+                h.b.resultTag.setVisibility(View.VISIBLE);
+            } else if (item.inLibrary) {
                 h.b.resultTag.setText(R.string.requests_tag_in_library);
                 h.b.resultTag.setTextColor(muted);
                 h.b.resultTag.setVisibility(View.VISIBLE);
@@ -605,6 +806,11 @@ public class RequestFragment extends Fragment {
             }
 
             h.b.resultRequest.setOnClickListener(v -> {
+                if (item.deezer) {
+                    // the row names Deezer's album: find it on the request server first, never request blindly
+                    resolveAlbum(item);
+                    return;
+                }
                 item.requested = true;   // lock the button while the call runs
                 notifyItemChanged(h.getBindingAdapterPosition());
                 request(item);

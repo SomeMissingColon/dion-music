@@ -26,6 +26,10 @@ public final class LidseekerApi {
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .build();
+    /** Gate song search (B37): one call, 4 s in all, then the MusicBrainz path takes over. */
+    private static final OkHttpClient GATE_HTTP = HTTP.newBuilder()
+            .callTimeout(4, TimeUnit.SECONDS)
+            .build();
     private static final Gson GSON = new Gson();
 
     public static class ApiException extends IOException {
@@ -80,6 +84,28 @@ public final class LidseekerApi {
                 RequestModels.Request.class);
     }
 
+    /**
+     * Raw answer of the gate's Deezer song search on the request server ({@code /dion/songsearch}). Any status is
+     * returned as is (SongSources decides), except a 401, which signs in again once like {@link #call}.
+     */
+    public static SongSources.GateResponse gateSongSearch(String term) throws IOException {
+        HttpUrl url = HttpUrl.get(base() + "/dion/songsearch").newBuilder()
+                .addQueryParameter("q", term)
+                .build();
+        Request.Builder builder = new Request.Builder().url(url).get();
+        String token = RequestsConfig.getToken();
+        if (token == null) token = relogin();
+        SongSources.GateResponse res = executeRaw(GATE_HTTP, builder, token);
+        if (res.code != 401) return res;
+        return executeRaw(GATE_HTTP, builder, relogin());
+    }
+
+    /** The current token, for gate covers ({@code /dion/cover/}); null before the first sign-in. */
+    @Nullable
+    public static String token() {
+        return RequestsConfig.getToken();
+    }
+
     public static List<RequestModels.Request> requests() throws IOException {
         return call(new Request.Builder().url(base() + "/api/requests").get(),
                 new TypeToken<List<RequestModels.Request>>() {}.getType());
@@ -125,6 +151,14 @@ public final class LidseekerApi {
             String text = res.body() != null ? res.body().string() : "";
             if (!res.isSuccessful()) throw new ApiException(res.code(), errorMessage(res.code(), text));
             return GSON.fromJson(text, type);
+        }
+    }
+
+    private static SongSources.GateResponse executeRaw(OkHttpClient client, Request.Builder builder, String token)
+            throws IOException {
+        Request req = builder.header("Authorization", "Bearer " + token).build();
+        try (Response res = client.newCall(req).execute()) {
+            return new SongSources.GateResponse(res.code(), res.body() != null ? res.body().string() : "");
         }
     }
 
