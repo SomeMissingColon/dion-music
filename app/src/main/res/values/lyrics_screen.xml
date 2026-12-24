@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lyrics page. Stock builds keep the illustration, the legacy first-line highlight and a plain lyrics button; flavors can override. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <!-- false: no illustration, show empty_description_detail_label under the title instead -->
+    <bool name="lyrics_empty_illustration">true</bool>
+    <!-- true: the first synced line is highlighted before its timestamp is reached -->
+    <bool name="lyrics_highlight_before_first_line">true</bool>
+    <!-- true: the player's lyrics button is dimmed while the current song has no lyrics -->
+    <bool name="lyrics_dim_button_when_empty">false</bool>
+
+    <string name="player_lyrics_sync_content_description">Follow the current line</string>
+</resources>

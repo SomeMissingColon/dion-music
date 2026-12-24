@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dion Music: functional lyrics empty state, no early highlight, dimmed lyrics button without lyrics (layout in res/layout/inner_fragment_player_lyrics.xml). -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <bool name="lyrics_empty_illustration">false</bool>
+    <bool name="lyrics_highlight_before_first_line">false</bool>
+    <bool name="lyrics_dim_button_when_empty">true</bool>
+
+    <string name="lyrics_empty_title">No lyrics</string>
+    <string name="lyrics_empty_detail">Not in file tags or .lrc file</string>
+</resources>

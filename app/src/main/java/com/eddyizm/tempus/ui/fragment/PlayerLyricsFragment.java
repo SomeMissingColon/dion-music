@@ -31,6 +31,7 @@ import com.eddyizm.tempus.databinding.InnerFragmentPlayerLyricsBinding;
 import com.eddyizm.tempus.service.MediaService;
 import com.eddyizm.tempus.subsonic.models.Line;
 import com.eddyizm.tempus.subsonic.models.LyricsList;
+import com.eddyizm.tempus.util.LyricsLineIndex;
 import com.eddyizm.tempus.util.MusicUtil;
 import com.eddyizm.tempus.util.Preferences;
 import com.eddyizm.tempus.viewmodel.PlayerBottomSheetViewModel;
@@ -38,6 +39,7 @@ import com.google.common.util.concurrent.ListenableFuture;
 import com.google.android.material.button.MaterialButton;
 import com.google.common.util.concurrent.MoreExecutors;
 
+import java.util.ArrayList;
 import java.util.List;
 
 
@@ -203,6 +205,7 @@ public class PlayerLyricsFragment extends Fragment {
             bind.nowPlayingSongLyricsTextView.setVisibility(View.VISIBLE);
             bind.emptyDescriptionImageView.setVisibility(View.GONE);
             bind.titleEmptyDescriptionLabel.setVisibility(View.GONE);
+            bind.emptyDescriptionDetailLabel.setVisibility(View.GONE);
             bind.syncLyricsTapButton.setVisibility(View.VISIBLE);
             bind.downloadLyricsButton.setVisibility(View.VISIBLE);
             bind.downloadLyricsButton.setEnabled(true);
@@ -211,6 +214,7 @@ public class PlayerLyricsFragment extends Fragment {
             bind.nowPlayingSongLyricsTextView.setVisibility(View.VISIBLE);
             bind.emptyDescriptionImageView.setVisibility(View.GONE);
             bind.titleEmptyDescriptionLabel.setVisibility(View.GONE);
+            bind.emptyDescriptionDetailLabel.setVisibility(View.GONE);
             bind.syncLyricsTapButton.setVisibility(View.GONE);
             bind.downloadLyricsButton.setVisibility(View.VISIBLE);
             bind.downloadLyricsButton.setEnabled(true);
@@ -219,13 +223,17 @@ public class PlayerLyricsFragment extends Fragment {
             bind.nowPlayingSongLyricsTextView.setVisibility(View.VISIBLE);
             bind.emptyDescriptionImageView.setVisibility(View.GONE);
             bind.titleEmptyDescriptionLabel.setVisibility(View.GONE);
+            bind.emptyDescriptionDetailLabel.setVisibility(View.GONE);
             bind.syncLyricsTapButton.setVisibility(View.GONE);
             bind.downloadLyricsButton.setVisibility(View.GONE);
             bind.downloadLyricsButton.setEnabled(false);
         } else {
             bind.nowPlayingSongLyricsTextView.setVisibility(View.GONE);
-            bind.emptyDescriptionImageView.setVisibility(View.VISIBLE);
+            // Flavors without the illustration show a one-line detail under the title instead
+            boolean illustration = getResources().getBoolean(R.bool.lyrics_empty_illustration);
+            bind.emptyDescriptionImageView.setVisibility(illustration ? View.VISIBLE : View.GONE);
             bind.titleEmptyDescriptionLabel.setVisibility(View.VISIBLE);
+            bind.emptyDescriptionDetailLabel.setVisibility(illustration ? View.GONE : View.VISIBLE);
             bind.syncLyricsTapButton.setVisibility(View.GONE);
             bind.downloadLyricsButton.setVisibility(View.GONE);
             bind.downloadLyricsButton.setEnabled(false);
@@ -300,14 +308,10 @@ public class PlayerLyricsFragment extends Fragment {
                 return;
             }
 
-            int curIdx = 0;
-            for (int i = 0; i < lines.size(); i++) {
-                Integer start = lines.get(i).getStart();
-                if (start != null && start > timestamp) {
-                    break;
-                }
-                curIdx = i;
-            }
+            List<Integer> starts = new ArrayList<>(lines.size());
+            for (Line line : lines) starts.add(line.getStart());
+            int curIdx = LyricsLineIndex.activeLine(starts, timestamp,
+                    getResources().getBoolean(R.bool.lyrics_highlight_before_first_line));
 
             // Only update if the highlighted line has changed
             if (lastLineIdx != null && curIdx == lastLineIdx) {
@@ -356,9 +360,13 @@ public class PlayerLyricsFragment extends Fragment {
             bind.nowPlayingSongLyricsTextView.setMovementMethod(LinkMovementMethod.getInstance());
             bind.nowPlayingSongLyricsTextView.setText(spannableString);
 
-            // Scroll to the highlighted line, but only if there is one
-            if (highlightStart >= 0 && playerBottomSheetViewModel.getSyncLyricsState()) {
-                bind.nowPlayingSongLyricsSrollView.smoothScrollTo(0, getScroll(highlightStart));
+            // Scroll to the highlighted line; before the first line (none highlighted) go back to the top
+            if (playerBottomSheetViewModel.getSyncLyricsState()) {
+                if (highlightStart >= 0) {
+                    bind.nowPlayingSongLyricsSrollView.smoothScrollTo(0, getScroll(highlightStart));
+                } else if (curIdx == LyricsLineIndex.NONE) {
+                    bind.nowPlayingSongLyricsSrollView.smoothScrollTo(0, 0);
+                }
             }
         }
     }

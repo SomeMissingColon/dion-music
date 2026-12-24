@@ -145,6 +145,7 @@ public class PlayerControllerFragment extends Fragment {
         initOverflowButton();
         initQuickActionView();
         initCoverLyricsSlideView();
+        initLyricsButtonAvailability();
         initMediaListenable();
         initMediaLabelButton();
         initArtistLabelButton();
@@ -891,6 +892,32 @@ public class PlayerControllerFragment extends Fragment {
                 }
             }
         });
+    }
+
+    /**
+     * Dims the lyrics button while the current song has nothing for the lyrics page (flavor flag).
+     * Uses the lyrics the view model already loads on every song change, so no extra requests.
+     */
+    private void initLyricsButtonAvailability() {
+        if (!getResources().getBoolean(R.bool.lyrics_dim_button_when_empty)) return;
+        playerBottomSheetViewModel.getLiveLyrics().observe(getViewLifecycleOwner(), v -> updateLyricsButtonAvailability());
+        playerBottomSheetViewModel.getLiveLyricsList().observe(getViewLifecycleOwner(), v -> updateLyricsButtonAvailability());
+        playerBottomSheetViewModel.getLiveDescription().observe(getViewLifecycleOwner(), v -> updateLyricsButtonAvailability());
+    }
+
+    private void updateLyricsButtonAvailability() {
+        if (playerOpenLyricsButton == null) return;
+        String lyrics = playerBottomSheetViewModel.getLiveLyrics().getValue();
+        String description = playerBottomSheetViewModel.getLiveDescription().getValue();
+        com.eddyizm.tempus.subsonic.models.LyricsList list = playerBottomSheetViewModel.getLiveLyricsList().getValue();
+        boolean hasLines = list != null && list.getStructuredLyrics() != null && !list.getStructuredLyrics().isEmpty()
+                && list.getStructuredLyrics().get(0) != null
+                && list.getStructuredLyrics().get(0).getLine() != null
+                && !list.getStructuredLyrics().get(0).getLine().isEmpty();
+        boolean hasContent = hasLines
+                || (lyrics != null && !lyrics.trim().isEmpty())
+                || (description != null && !description.trim().isEmpty());
+        playerOpenLyricsButton.setAlpha(hasContent ? 1f : 0.5f);
     }
 
     private void updateLyricsButtonTint(boolean isLyricsActive) {

@@ -31,6 +31,18 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@+id/empty_description_image_view" />
 
+    <!-- Shown instead of the illustration where lyrics_empty_illustration is false -->
+    <TextView
+        android:id="@+id/empty_description_detail_label"
+        style="@style/LabelSmall"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:paddingTop="6dp"
+        android:visibility="gone"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/title_empty_description_label" />
+
     <androidx.core.widget.NestedScrollView
         android:id="@+id/now_playing_song_lyrics_sroll_view"
         android:layout_width="0dp"
