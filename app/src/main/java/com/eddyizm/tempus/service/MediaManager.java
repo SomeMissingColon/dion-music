@@ -36,6 +36,7 @@ import com.eddyizm.tempus.util.MappingUtil;
 import com.eddyizm.tempus.util.ConnectionUtil;
 import com.eddyizm.tempus.util.OpenSubsonicExtensionsUtil;
 import com.eddyizm.tempus.util.Preferences;
+import com.eddyizm.tempus.util.QueueWindowPlan;
 import com.eddyizm.tempus.viewmodel.PlaybackViewModel;
 import com.google.common.util.concurrent.FutureCallback;
 import com.google.common.util.concurrent.Futures;
@@ -52,6 +53,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 public class MediaManager {
@@ -61,6 +63,20 @@ public class MediaManager {
     public static AtomicBoolean continuousPlayIsRunning = new AtomicBoolean(false);
 
     private static final ExecutorService backgroundExecutor = Executors.newSingleThreadExecutor();
+
+    /**
+     * Bumped by every call that replaces the queue, so a fill still running for an older queue
+     * (see {@link #startQueueAround}) stops instead of inserting into the new one.
+     */
+    private static final AtomicInteger queueGeneration = new AtomicInteger();
+
+    /** Songs mapped and inserted per fill step: keeps each main-thread insert short. */
+    static final int QUEUE_FILL_BATCH = 200;
+
+    /** Runs on the main thread once a started queue is on the timeline and playing. */
+    private interface QueueStartedCallback {
+        void onQueueStarted(MediaBrowser browser, int generation);
+    }
 
     /**
      * Where a queue edit is applied: the service's own player, or a session controller.
@@ -274,6 +290,103 @@ public class MediaManager {
 
     @OptIn(markerClass = UnstableApi.class)
     public static void startQueue(ListenableFuture<MediaBrowser> mediaBrowserListenableFuture, List<Child> media, int startIndex, long startPositionMs) {
+        startQueue(mediaBrowserListenableFuture, media, startIndex, startPositionMs, null);
+    }
+
+    /**
+     * Queues the whole list and plays {@code position}, starting as fast as a short list.
+     *
+     * Playback starts on the usual window around the tapped song ({@link QueueWindowPlan}, the
+     * same 100 songs {@link com.eddyizm.tempus.util.MusicUtil#limitPlayableMedia} picks). Once
+     * that window is playing, the rest of the list is mapped off the main thread and inserted in
+     * batches, songs after the window first, then songs before it, so the queue ends up in exact
+     * list order with the tapped song current. Mapping and handing hundreds of songs to the
+     * player in one go delays the start and blocks the main thread for each one (about 200 ms
+     * and 30 ms for 566 songs on the emulator, against 75 ms and 4 ms for 100).
+     *
+     * The fill stops, leaving the queue as it is, as soon as the queue is replaced (a new tap,
+     * PLAY, a radio...) or edited so it no longer holds the expected run of the list. A LAN
+     * remote session keeps the window only, because the remote queue is capped at 500 songs.
+     */
+    @OptIn(markerClass = UnstableApi.class)
+    public static void startQueueAround(ListenableFuture<MediaBrowser> mediaBrowserListenableFuture, List<Child> media, int position) {
+        if (media == null || media.isEmpty()) return;
+        final QueueWindowPlan plan = QueueWindowPlan.around(
+                media.size(), position, Constants.PLAYABLE_MEDIA_LIMIT, Constants.PRE_PLAYABLE_MEDIA);
+        final List<Child> full = new ArrayList<>(media);
+        final List<Child> window = new ArrayList<>(full.subList(plan.from, plan.to));
+
+        if (!plan.needsFill() || LanRemoteSession.isActive()) {
+            startQueue(mediaBrowserListenableFuture, window, plan.startIndex);
+            return;
+        }
+
+        final List<QueueWindowPlan.Step> steps = plan.steps(QUEUE_FILL_BATCH);
+        startQueue(mediaBrowserListenableFuture, window, plan.startIndex, 0L,
+                (browser, generation) -> fillQueue(browser, full, steps, 0, generation));
+    }
+
+    /**
+     * Starts the queue a song row's tap describes (TRACKS_OBJECT at ITEM_POSITION). With
+     * QUEUE_WHOLE_LIST set, TRACKS_OBJECT is the whole list and goes through
+     * {@link #startQueueAround}; without it, the list is queued as given.
+     */
+    public static void startQueueFromTap(ListenableFuture<MediaBrowser> mediaBrowserListenableFuture, Bundle bundle) {
+        List<Child> media = bundle.getParcelableArrayList(Constants.TRACKS_OBJECT);
+        int position = bundle.getInt(Constants.ITEM_POSITION);
+        if (bundle.getBoolean(Constants.QUEUE_WHOLE_LIST, false)) {
+            startQueueAround(mediaBrowserListenableFuture, media, position);
+        } else {
+            startQueue(mediaBrowserListenableFuture, media, position);
+        }
+    }
+
+    private static void fillQueue(MediaBrowser browser, List<Child> full, List<QueueWindowPlan.Step> steps, int next, int generation) {
+        if (next >= steps.size()) {
+            Log.d(TAG, "fillQueue: queue holds all " + full.size() + " songs");
+            return;
+        }
+
+        final QueueWindowPlan.Step step = steps.get(next);
+        // The same executor as startQueue: its task (mapping, then the stored-queue write) has
+        // finished before this runs, so the stored inserts below land after that write.
+        backgroundExecutor.execute(() -> {
+            if (queueGeneration.get() != generation) return;
+            final List<Child> batch = new ArrayList<>(full.subList(step.srcStart, step.srcEnd));
+            final List<MediaItem> items = MappingUtil.mapMediaItems(batch);
+
+            new Handler(Looper.getMainLooper()).post(() -> {
+                if (queueGeneration.get() != generation || LanRemoteSession.isActive()) {
+                    Log.d(TAG, "fillQueue: queue replaced, stopping at step " + next);
+                    return;
+                }
+                if (items.size() != batch.size() || !holdsRun(browser, full, step.loBefore, step.hiBefore)) {
+                    Log.w(TAG, "fillQueue: queue no longer holds songs " + step.loBefore + "-" + step.hiBefore
+                            + " of the list, stopping at step " + next);
+                    return;
+                }
+
+                browser.addMediaItems(step.insertAt, items);
+                getQueueRepository().insertAllAt(batch, step.insertAt);
+                fillQueue(browser, full, steps, next + 1, generation);
+            });
+        });
+    }
+
+    /**
+     * Whether the queue starts with exactly full[lo, hi): the right length (songs appended after
+     * it, e.g. by continuous play, are allowed) and the right songs at both ends.
+     */
+    private static boolean holdsRun(MediaBrowser player, List<Child> full, int lo, int hi) {
+        int length = hi - lo;
+        if (!player.isConnected() || length <= 0 || player.getMediaItemCount() < length) return false;
+        return player.getMediaItemAt(0).mediaId.equals(full.get(lo).getId())
+                && player.getMediaItemAt(length - 1).mediaId.equals(full.get(hi - 1).getId());
+    }
+
+    @OptIn(markerClass = UnstableApi.class)
+    private static void startQueue(ListenableFuture<MediaBrowser> mediaBrowserListenableFuture, List<Child> media, int startIndex, long startPositionMs, @Nullable QueueStartedCallback onStarted) {
+        final int generation = queueGeneration.incrementAndGet();
         if (LanRemoteSession.routeSongs(media, "replace", startIndex, startPositionMs)) return;
         if (mediaBrowserListenableFuture != null) {
 
@@ -304,6 +417,9 @@ public class MediaManager {
                                             browser.seekTo(startIndex, startPositionMs);
                                             browser.play();
                                             browser.removeListener(this);
+                                            if (onStarted != null && queueGeneration.get() == generation) {
+                                                onStarted.onQueueStarted(browser, generation);
+                                            }
                                         } else {
                                             Log.d(TAG, "Cannot start playback: itemCount=" + itemCount + ", startIndex=" + startIndex);
                                         }
@@ -324,6 +440,7 @@ public class MediaManager {
     }
 
     public static void startQueue(ListenableFuture<MediaBrowser> mediaBrowserListenableFuture, Child media) {
+        queueGeneration.incrementAndGet();
         if (LanRemoteSession.routeSongs(Collections.singletonList(media), "replace", 0)) return;
         if (mediaBrowserListenableFuture != null) {
             mediaBrowserListenableFuture.addListener(() -> {

@@ -363,8 +363,15 @@ public class SongHorizontalAdapter extends RecyclerView.Adapter<SongHorizontalAd
             Child tappedSong = differ.getCurrentList().get(pos);
 
             Bundle bundle = new Bundle();
-            bundle.putParcelableArrayList(Constants.TRACKS_OBJECT, new ArrayList<>(MusicUtil.limitPlayableMedia(differ.getCurrentList(), getBindingAdapterPosition())));
-            bundle.putInt(Constants.ITEM_POSITION, MusicUtil.getPlayableMediaPosition(differ.getCurrentList(), getBindingAdapterPosition()));
+            if (itemView.getResources().getBoolean(R.bool.tap_queues_whole_list)) {
+                // The whole list; MediaManager.startQueueFromTap starts on a window and fills in the rest.
+                bundle.putParcelableArrayList(Constants.TRACKS_OBJECT, new ArrayList<>(differ.getCurrentList()));
+                bundle.putInt(Constants.ITEM_POSITION, pos);
+                bundle.putBoolean(Constants.QUEUE_WHOLE_LIST, true);
+            } else {
+                bundle.putParcelableArrayList(Constants.TRACKS_OBJECT, new ArrayList<>(MusicUtil.limitPlayableMedia(differ.getCurrentList(), getBindingAdapterPosition())));
+                bundle.putInt(Constants.ITEM_POSITION, MusicUtil.getPlayableMediaPosition(differ.getCurrentList(), getBindingAdapterPosition()));
+            }
 
             if (LanRemoteSession.isActive()) {
                 // The local song ID can remain selected after taking control of

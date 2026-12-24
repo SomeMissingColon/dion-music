@@ -127,7 +127,12 @@ class PlayerCoverFragment : Fragment() {
     private fun observeQueue() {
         playerBottomSheetViewModel.getQueueSong().observe(viewLifecycleOwner) { queue ->
             localQueue = queue?.map { it as Child } ?: emptyList()
-            if (!LanRemoteSession.isActive()) queueItems = localQueue
+            if (!LanRemoteSession.isActive()) {
+                queueItems = localQueue
+                // Songs inserted above the current one (a queue filled in after the start)
+                // shift its index without a media item transition, so look it up again.
+                mediaBrowser?.let { updatePlaybackState(it.mediaMetadata, it.currentMediaItemIndex) }
+            }
         }
         LanRemoteSession.queueState().observe(viewLifecycleOwner) { if (LanRemoteSession.isActive()) refreshRemoteArtwork() }
         LanRemoteSession.state().observe(viewLifecycleOwner) { state ->
@@ -288,7 +293,9 @@ class PlayerCoverFragment : Fragment() {
 
         val mediaId = mediaBrowser?.currentMediaItem?.mediaId ?: extras?.getString("id")
         if (mediaId != null && queueItems.isNotEmpty()) {
-            val idx = queueItems.indexOfFirst { it.id == mediaId }
+            // The player's own index first: a playlist can hold the same song twice.
+            val idx = if (queueItems.getOrNull(itemIndex)?.id == mediaId) itemIndex
+                else queueItems.indexOfFirst { it.id == mediaId }
             if (idx >= 0) {
                 currentPlayingIndex = idx
                 return
