@@ -17,7 +17,7 @@ public final class RequestModels {
 
     @Keep
     public static class SearchResult {
-        public String type;            // artist | album | track
+        public String type;            // artist | album | track | author | book (the last two from the audiobook gate)
         public String foreignId;
         public String title;
         public String artist;
@@ -62,6 +62,18 @@ public final class RequestModels {
         public String isrc;
     }
 
+    /** Gate audiobook request body: {@code POST <request server>/dion/audiobooks/request}. */
+    @Keep
+    public static class AudiobookRequestIn {
+        public String kind;            // book | author
+        public String foreignId;
+
+        public AudiobookRequestIn(String kind, String foreignId) {
+            this.kind = kind;
+            this.foreignId = foreignId;
+        }
+    }
+
     @Keep
     public static class RequestIn {
         public String type;
@@ -86,12 +98,15 @@ public final class RequestModels {
         public String detail;
         public boolean failed;
         public boolean stuck;
+        // Audiobook author requests: Bindery's books imported / total (zero for single books).
+        public int booksTotal;
+        public int booksImported;
     }
 
     @Keep
     public static class Request {
         public int id;
-        public String type;
+        public String type;            // Lidseeker: album | track; audiobooks: book | author
         public String foreignId;
         public String title;
         public String artist;
@@ -101,6 +116,12 @@ public final class RequestModels {
         public Pipeline pipeline;
         public String editionLabel;
         public String failureReason;
+        public String source;          // "audiobooks" from the gate; null/absent for Lidseeker
+
+        /** True for requests that live in Bindery behind the gate (their ids are Bindery ids). */
+        public boolean isAudiobook() {
+            return "audiobooks".equals(source);
+        }
     }
 
     @Keep

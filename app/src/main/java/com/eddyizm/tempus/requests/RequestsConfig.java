@@ -41,10 +41,22 @@ public final class RequestsConfig {
     @Nullable public static String getPassword() { return prefs().getString(key("password"), null); }
     @Nullable public static String getToken() { return prefs().getString(key("token"), null); }
 
-    /** Last search type used (artist | album | track); artist is the fastest lookup. */
+    /** Last music search type used (artist | album | track); artist is the fastest lookup. */
     public static String getSearchType() { return prefs().getString("search_type", "artist"); }
 
     public static void setSearchType(String type) { prefs().edit().putString("search_type", type).apply(); }
+
+    /** Last search source: "music" (Lidseeker) or "audiobooks" (the gate's Bindery routes). */
+    public static String getSearchSource() { return prefs().getString("search_source", "music"); }
+
+    public static void setSearchSource(String source) { prefs().edit().putString("search_source", source).apply(); }
+
+    /** Last audiobook search type: "book" or "author". */
+    public static String getAudiobookSearchType() { return prefs().getString("audiobook_search_type", "book"); }
+
+    public static void setAudiobookSearchType(String type) {
+        prefs().edit().putString("audiobook_search_type", type).apply();
+    }
 
     public static void setToken(@Nullable String token) {
         prefs().edit().putString(key("token"), token).apply();

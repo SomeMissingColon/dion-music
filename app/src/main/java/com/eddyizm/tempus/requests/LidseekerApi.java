@@ -3,6 +3,7 @@ package com.eddyizm.tempus.requests;
 import androidx.annotation.Nullable;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.reflect.TypeToken;
@@ -100,6 +101,43 @@ public final class LidseekerApi {
         return executeRaw(GATE_HTTP, builder, relogin());
     }
 
+    /**
+     * Audiobook search through the gate's Bindery routes: {@code GET <request server>/dion/audiobooks/search}.
+     * {@code kind} is "book" or "author"; rows come back as {@link RequestModels.SearchResult} with
+     * type book/author, artist (author name for books), year, imageUrl, inLibrary and requested.
+     */
+    public static List<RequestModels.SearchResult> searchAudiobooks(String term, String kind) throws IOException {
+        HttpUrl url = HttpUrl.get(base() + "/dion/audiobooks/search").newBuilder()
+                .addQueryParameter("q", term)
+                .addQueryParameter("type", kind)
+                .build();
+        return call(new Request.Builder().url(url).get(), new TypeToken<List<RequestModels.SearchResult>>() {}.getType());
+    }
+
+    /** Files an audiobook (or author) request through the gate; Bindery auto-approves mapped accounts. */
+    public static RequestModels.Request requestAudiobook(RequestModels.SearchResult item) throws IOException {
+        return requestAudiobook(item.type, item.foreignId);
+    }
+
+    public static RequestModels.Request requestAudiobook(String kind, String foreignId) throws IOException {
+        RequestModels.AudiobookRequestIn in = new RequestModels.AudiobookRequestIn(kind, foreignId);
+        return call(new Request.Builder().url(base() + "/dion/audiobooks/request")
+                        .post(RequestBody.create(GSON.toJson(in), JSON)),
+                RequestModels.Request.class);
+    }
+
+    /** The signed-in user's audiobook requests, shaped like Lidseeker's queue rows (source "audiobooks"). */
+    public static List<RequestModels.Request> audiobookRequests() throws IOException {
+        return call(new Request.Builder().url(base() + "/dion/audiobooks/requests").get(),
+                new TypeToken<List<RequestModels.Request>>() {}.getType());
+    }
+
+    /** Withdraws one of the signed-in user's pending audiobook requests. */
+    public static RequestModels.ActionResult withdrawAudiobook(int id) throws IOException {
+        return call(new Request.Builder().url(base() + "/dion/audiobooks/requests/" + id).delete(),
+                RequestModels.ActionResult.class);
+    }
+
     /** The current token, for gate covers ({@code /dion/cover/}); null before the first sign-in. */
     @Nullable
     public static String token() {
@@ -162,17 +200,38 @@ public final class LidseekerApi {
         }
     }
 
-    /** FastAPI errors look like {"detail": "..."}; fall back to the status code. */
+    /**
+     * Errors look like FastAPI's {"detail": "..."} (Lidseeker) or {"error": "..."} (the gate / Bindery, where
+     * the text can be a whole sentence such as "This book is already in the library."). Fall back to the code.
+     */
     private static String errorMessage(int code, @Nullable String body) {
         try {
-            JsonObject o = JsonParser.parseString(body).getAsJsonObject();
-            if (o.has("detail") && o.get("detail").isJsonPrimitive()) return o.get("detail").getAsString();
+            JsonElement parsed = JsonParser.parseString(body);
+            if (parsed.isJsonObject()) {
+                JsonObject o = parsed.getAsJsonObject();
+                for (String key : new String[]{"detail", "error", "message"}) {
+                    JsonElement value = o.get(key);
+                    if (value != null && value.isJsonPrimitive()) {
+                        String text = value.getAsString();
+                        if (text != null && !text.trim().isEmpty()) return friendlyError(code, text.trim());
+                    }
+                }
+            }
         } catch (RuntimeException ignored) {
             // not JSON
         }
         if (code == 401) return "Wrong username or password";
         if (code == 404) return "Not a Lidseeker server";
         if (code == 429) return "Too many requests, try again shortly";
+        if (code == 502 || code == 503) return "Request server unavailable";
         return "Server error " + code;
+    }
+
+    private static String friendlyError(int code, String text) {
+        if ("rate_limited".equals(text)) return "Too many requests, try again shortly";
+        if ("bindery_unavailable".equals(text) || "bindery_error".equals(text)) return "Audiobook service unavailable";
+        if ("not_found".equals(text)) return "Not found";
+        if ("unauthorized".equals(text)) return "Wrong username or password";
+        return text;
     }
 }

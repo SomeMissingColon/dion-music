@@ -121,12 +121,37 @@ public class RequestFragment extends Fragment {
         bind.tabGroup.addOnButtonCheckedListener((group, id, checked) -> {
             if (checked) showTab(id == R.id.tab_queue);
         });
+        String savedSource = RequestsConfig.getSearchSource();
+        bind.sourceGroup.check("audiobooks".equals(savedSource) ? R.id.source_audiobooks : R.id.source_music);
         String savedType = RequestsConfig.getSearchType();
         bind.typeGroup.check("track".equals(savedType) ? R.id.type_song
                 : "album".equals(savedType) ? R.id.type_album : R.id.type_artist);
+        String savedAudiobookType = RequestsConfig.getAudiobookSearchType();
+        bind.abTypeGroup.check("author".equals(savedAudiobookType) ? R.id.type_author : R.id.type_book);
+        applySourceUi();
+        bind.sourceGroup.addOnButtonCheckedListener((group, id, checked) -> {
+            if (!checked) return;
+            boolean audiobooks = id == R.id.source_audiobooks;
+            RequestsConfig.setSearchSource(audiobooks ? "audiobooks" : "music");
+            applySourceUi();
+            closeArtist(false);
+            if (!lastTerm.isEmpty()) {
+                search(lastTerm);
+            } else {
+                results.set(new ArrayList<>());
+                setSearchStatus(null, false);
+            }
+        });
         bind.typeGroup.addOnButtonCheckedListener((group, id, checked) -> {
             if (checked) RequestsConfig.setSearchType(selectedType());
-            if (checked && !lastTerm.isEmpty()) {
+            if (checked && !isAudiobookMode() && !lastTerm.isEmpty()) {
+                closeArtist(false);
+                search(lastTerm);
+            }
+        });
+        bind.abTypeGroup.addOnButtonCheckedListener((group, id, checked) -> {
+            if (checked) RequestsConfig.setAudiobookSearchType(selectedAudiobookType());
+            if (checked && isAudiobookMode() && !lastTerm.isEmpty()) {
                 closeArtist(false);
                 search(lastTerm);
             }
@@ -169,12 +194,13 @@ public class RequestFragment extends Fragment {
         return term.isEmpty() || !RequestsConfig.isConnected() ? null : term;
     }
 
-    /** Runs a hand-off query as an artist search. */
+    /** Runs a hand-off query as an artist search in the music source. */
     private void runQuery(String term) {
         bind.tabGroup.check(R.id.tab_search);
         // Artist is the fast lookup (album search can take 20+ s); clear lastTerm so the type switch doesn't search too
         lastTerm = "";
         closeArtist(false);
+        bind.sourceGroup.check(R.id.source_music);
         bind.typeGroup.check(R.id.type_artist);
         bind.searchInput.setText(term);
         bind.searchInput.setSelection(term.length());
@@ -307,6 +333,10 @@ public class RequestFragment extends Fragment {
 
     // ---- search --------------------------------------------------------------------------
 
+    private boolean isAudiobookMode() {
+        return bind != null && bind.sourceGroup.getCheckedButtonId() == R.id.source_audiobooks;
+    }
+
     private String selectedType() {
         int id = bind.typeGroup.getCheckedButtonId();
         if (id == R.id.type_artist) return "artist";
@@ -314,8 +344,27 @@ public class RequestFragment extends Fragment {
         return "album";
     }
 
+    private String selectedAudiobookType() {
+        return bind.abTypeGroup.getCheckedButtonId() == R.id.type_author ? "author" : "book";
+    }
+
+    /** Swaps the Music (artist/album/song) and Audiobooks (book/author) controls and the search hint. */
+    private void applySourceUi() {
+        boolean audiobooks = isAudiobookMode();
+        bind.typeGroup.setVisibility(audiobooks ? View.GONE : View.VISIBLE);
+        bind.abTypeGroup.setVisibility(audiobooks ? View.VISIBLE : View.GONE);
+        bind.searchLayout.setHint(getString(audiobooks ? R.string.requests_search_hint_audiobooks
+                : R.string.requests_search_hint));
+    }
+
     private void search(String term) {
         lastTerm = term;
+        if (isAudiobookMode()) {
+            // Bindery audiobook search through the gate's /dion/audiobooks routes (no retries, one call)
+            String kind = selectedAudiobookType();
+            load(single(kind, () -> LidseekerApi.searchAudiobooks(term, kind)), () -> search(term));
+            return;
+        }
         String type = selectedType();
         if ("track".equals(type)) {
             // the gate's Deezer search first (one call); else exact artist + title, then the plain term with
@@ -340,6 +389,15 @@ public class RequestFragment extends Fragment {
     private interface Runner {
         SongSources.Result run(SongSearchRetry.Sleeper sleeper, SongSearchRetry.Listener listener,
                                SongSearchRetry.Cancelled cancelled);
+    }
+
+    /** Audiobooks are requested one book at a time, so an author row searches for that author's books. */
+    private void openAuthor(RequestModels.SearchResult author) {
+        lastTerm = "";   // so the type switch below doesn't search the old term too
+        bind.abTypeGroup.check(R.id.type_book);
+        bind.searchInput.setText(author.title);
+        bind.searchInput.setSelection(bind.searchInput.length());
+        search(author.title);
     }
 
     private void openArtist(RequestModels.SearchResult artist) {
@@ -407,7 +465,7 @@ public class RequestFragment extends Fragment {
             if (bind == null || generation != searchGeneration) return;
             setSearchStatus(getString(R.string.requests_song_attempt, attempt, max), false);
         });
-        boolean songSearch = "track".equals(selectedType()) && artistName == null;
+        boolean songSearch = !isAudiobookMode() && "track".equals(selectedType()) && artistName == null;
         io.execute(() -> {
             SongSources.Result sourced = runner.run(sleeper, attempts, cancelled);
             SongSearch.Result result = sourced.search;
@@ -453,9 +511,11 @@ public class RequestFragment extends Fragment {
             String error = null;
             RequestModels.Request created = null;
             try {
-                created = LidseekerApi.request(item);
+                created = "book".equals(item.type)
+                        ? LidseekerApi.requestAudiobook(item)
+                        : LidseekerApi.request(item);
             } catch (IOException | RuntimeException e) {
-                error = e.getMessage();
+                error = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
             }
             String finalError = error;
             RequestModels.Request finalCreated = created;
@@ -591,26 +651,38 @@ public class RequestFragment extends Fragment {
         queueLoading = true;
         if (showSpinner && queue.getItemCount() == 0) bind.loading.setVisibility(View.VISIBLE);
         io.execute(() -> {
-            List<RequestModels.Request> items = null;
-            String error = null;
+            List<RequestModels.Request> music = null;
+            List<RequestModels.Request> audiobooks = null;
+            String musicError = null;
+            String audiobookError = null;
             try {
-                items = LidseekerApi.requests();
+                music = LidseekerApi.requests();
             } catch (IOException | RuntimeException e) {
-                error = e.getMessage();
+                musicError = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
             }
-            List<RequestModels.Request> finalItems = items;
-            String finalError = error;
+            try {
+                audiobooks = LidseekerApi.audiobookRequests();
+            } catch (IOException | RuntimeException e) {
+                audiobookError = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+            }
+            List<RequestModels.Request> finalMusic = music;
+            List<RequestModels.Request> finalAudiobooks = audiobooks;
+            String finalMusicError = musicError;
+            String finalAudiobookError = audiobookError;
             main.post(() -> {
                 queueLoading = false;
                 if (bind == null || !isQueueTab()) return;
                 bind.loading.setVisibility(View.INVISIBLE);
-                if (finalError != null) {
-                    setStatus(finalError);
-                } else {
-                    queue.set(finalItems != null ? finalItems : new ArrayList<>());
-                    if (queue.getItemCount() == 0) setStatus(getString(R.string.requests_queue_empty));
-                    else bind.statusText.setVisibility(View.GONE);
+                if (finalMusic == null && finalAudiobooks == null) {
+                    setStatus(finalMusicError != null ? finalMusicError : finalAudiobookError);
+                    return;
                 }
+                // Both servers' rows carry createdAt, so the merged queue is newest first across both.
+                queue.set(RequestQueue.merge(finalMusic, finalAudiobooks));
+                String partialError = finalMusicError != null ? finalMusicError : finalAudiobookError;
+                if (partialError != null) setStatus(partialError);
+                else if (queue.getItemCount() == 0) setStatus(getString(R.string.requests_queue_empty));
+                else bind.statusText.setVisibility(View.GONE);
             });
         });
     }
@@ -619,8 +691,14 @@ public class RequestFragment extends Fragment {
         io.execute(() -> {
             String error = null;
             try {
-                if (remove) LidseekerApi.remove(item.id);
-                else LidseekerApi.retry(item.id);
+                if (item.isAudiobook()) {
+                    // Audiobooks have no retry; only their pending requests can be withdrawn (gate + Bindery).
+                    if (remove) LidseekerApi.withdrawAudiobook(item.id);
+                } else if (remove) {
+                    LidseekerApi.remove(item.id);
+                } else {
+                    LidseekerApi.retry(item.id);
+                }
             } catch (IOException | RuntimeException e) {
                 error = e.getMessage();
             }
@@ -771,14 +849,20 @@ public class RequestFragment extends Fragment {
             RequestModels.SearchResult item = items.get(position);
             boolean artist = "artist".equals(item.type);
             boolean track = "track".equals(item.type);
+            boolean book = "book".equals(item.type);
+            boolean audiobookAuthor = "author".equals(item.type);
 
             h.b.resultTitle.setText(item.title);
             String year = item.year != null ? String.valueOf(item.year) : null;
             if (artist) {
                 h.b.resultSubtitle.setText(getString(R.string.requests_type_artist));
+            } else if (audiobookAuthor) {
+                h.b.resultSubtitle.setText(R.string.requests_type_author);
             } else if (track) {
                 String album = item.albumTitle != null ? getString(R.string.requests_song_album, item.albumTitle) : null;
                 h.b.resultSubtitle.setText(join(item.artist, album));
+            } else if (book) {
+                h.b.resultSubtitle.setText(join(item.artist, year));
             } else {
                 h.b.resultSubtitle.setText(join(item.albumType, year, artistName == null ? item.artist : null));
             }
@@ -786,7 +870,7 @@ public class RequestFragment extends Fragment {
 
             int muted = MaterialColors.getColor(h.b.getRoot(), com.google.android.material.R.attr.colorOnSurfaceVariant);
             int accent = MaterialColors.getColor(h.b.getRoot(), androidx.appcompat.R.attr.colorPrimary);
-            boolean canRequest = !artist && !item.inLibrary && !item.requested && !item.matching
+            boolean canRequest = !artist && !audiobookAuthor && !item.inLibrary && !item.requested && !item.matching
                     && (!track || item.deezer || item.albumForeignId != null);
             h.b.resultRequest.setVisibility(canRequest ? View.VISIBLE : View.GONE);
             if (item.matching) {
@@ -815,8 +899,9 @@ public class RequestFragment extends Fragment {
                 notifyItemChanged(h.getBindingAdapterPosition());
                 request(item);
             });
-            h.b.getRoot().setOnClickListener(artist ? v -> openArtist(item) : null);
-            h.b.getRoot().setClickable(artist);
+            h.b.getRoot().setOnClickListener(artist ? v -> openArtist(item)
+                    : audiobookAuthor ? v -> openAuthor(item) : null);
+            h.b.getRoot().setClickable(artist || audiobookAuthor);
         }
 
         @Override
@@ -852,48 +937,67 @@ public class RequestFragment extends Fragment {
         public void onBindViewHolder(@NonNull Holder h, int position) {
             RequestModels.Request item = items.get(position);
             RequestModels.Pipeline p = item.pipeline;
+            boolean audiobook = item.isAudiobook();
             h.b.queueTitle.setText(item.title);
-            h.b.queueArtist.setText(join(item.artist, item.editionLabel));
+            String kind = audiobook
+                    ? getString("author".equals(item.type) ? R.string.requests_type_author : R.string.requests_type_audiobook)
+                    : item.editionLabel;
+            h.b.queueArtist.setText(join(item.artist, kind));
             loadCover(h.b.queueCover, item.imageUrl);
 
             boolean failed = "failed".equals(item.status) || "error".equals(item.status) || (p != null && p.failed);
             boolean stuck = p != null && p.stuck;
             String stage = failed ? "failed" : (p != null && p.stage != null ? p.stage : item.status);
             boolean available = "available".equals(stage);
+            boolean pending = !failed && !available && !stuck && "pending".equals(stage);
             int percent = p != null ? (int) Math.round(p.percent) : (available ? 100 : 0);
             // Lidseeker's percent counts tracks already imported into the library, not download progress,
             // so show it as "n/m in library" and keep the bar moving while nothing has landed yet.
-            String inLibrary = p != null && p.trackCount > 0 && !available
-                    ? getString(R.string.requests_tracks_in_library, p.trackFiles, p.trackCount) : null;
+            // Author requests from Bindery report books imported / total in the same way.
+            String inLibrary = null;
+            if (p != null && !available) {
+                if (p.booksTotal > 0) inLibrary = getString(R.string.requests_books_imported, p.booksImported, p.booksTotal);
+                else if (p.trackCount > 0) inLibrary = getString(R.string.requests_tracks_in_library, p.trackFiles, p.trackCount);
+            }
             h.b.queueStage.setText(join(stage.toUpperCase(Locale.ROOT), stuck ? "STUCK" : null, inLibrary));
             int accent = MaterialColors.getColor(h.b.getRoot(), androidx.appcompat.R.attr.colorPrimary);
             int muted = MaterialColors.getColor(h.b.getRoot(), com.google.android.material.R.attr.colorOnSurfaceVariant);
             int error = MaterialColors.getColor(h.b.getRoot(), androidx.appcompat.R.attr.colorError);
             h.b.queueStage.setTextColor(failed ? error : (available ? muted : accent));
-            boolean working = !failed && !available && !stuck && (p == null || p.trackFiles == 0);
+            // Pending waits its turn (no moving bar); searching/an uncounted import is indeterminate;
+            // a known percent (audiobook download) is determinate.
+            boolean working = !failed && !available && !stuck && !pending && (p == null || p.trackFiles == 0);
             if (working != h.b.queueProgress.isIndeterminate()) {
                 h.b.queueProgress.setVisibility(View.INVISIBLE);   // indeterminate can only change while hidden
                 h.b.queueProgress.setIndeterminate(working);
                 h.b.queueProgress.setVisibility(View.VISIBLE);
             }
-            if (!working) h.b.queueProgress.setProgressCompat(failed ? 0 : percent, false);
+            if (!working) h.b.queueProgress.setProgressCompat(failed || pending ? 0 : percent, false);
             String detail = failed && item.failureReason != null ? item.failureReason
                     : (available || p == null ? null : p.detail);
             h.b.queueDetail.setText(detail);
             h.b.queueDetail.setVisibility(TextUtils.isEmpty(detail) ? View.GONE : View.VISIBLE);
 
-            h.b.queueRetry.setVisibility(failed || stuck ? View.VISIBLE : View.GONE);
+            // Lidseeker requests retry on the server; audiobook requests only withdraw while still pending.
+            h.b.queueRetry.setVisibility(!audiobook && (failed || stuck) ? View.VISIBLE : View.GONE);
             h.b.queueRetry.setOnClickListener(v -> queueAction(item, false));
-            h.b.getRoot().setOnLongClickListener(v -> {
-                PopupMenu menu = new PopupMenu(v.getContext(), v);
-                menu.getMenu().add(R.string.requests_button_remove);
-                menu.setOnMenuItemClickListener(m -> {
-                    queueAction(item, true);
+            boolean withdraw = audiobook && "pending".equalsIgnoreCase(item.status);
+            if (audiobook && !withdraw) {
+                h.b.getRoot().setOnLongClickListener(null);
+                h.b.getRoot().setLongClickable(false);
+            } else {
+                h.b.getRoot().setLongClickable(true);
+                h.b.getRoot().setOnLongClickListener(v -> {
+                    PopupMenu menu = new PopupMenu(v.getContext(), v);
+                    menu.getMenu().add(withdraw ? R.string.requests_button_withdraw : R.string.requests_button_remove);
+                    menu.setOnMenuItemClickListener(m -> {
+                        queueAction(item, true);
+                        return true;
+                    });
+                    menu.show();
                     return true;
                 });
-                menu.show();
-                return true;
-            });
+            }
         }
 
         @Override

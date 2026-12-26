@@ -10,14 +10,22 @@
     <string name="requests_type_album">Album</string>
     <string name="requests_type_song">Song</string>
     <string name="requests_search_hint">Artist, album or song</string>
+    <string name="requests_search_hint_audiobooks">Author or book title</string>
+    <string name="requests_source_music">Music</string>
+    <string name="requests_source_audiobooks">Audiobooks</string>
+    <string name="requests_type_author">Author</string>
+    <string name="requests_type_book">Book</string>
+    <string name="requests_type_audiobook">Audiobook</string>
     <string name="requests_button_request">Request</string>
     <string name="requests_button_retry">Retry</string>
     <string name="requests_button_remove">Remove</string>
+    <string name="requests_button_withdraw">Withdraw</string>
     <string name="requests_button_server">Server</string>
     <string name="requests_tag_in_library">In library</string>
     <string name="requests_tag_requested">Requested</string>
     <string name="requests_requested_album">Requested: %1$s</string>
     <string name="requests_tracks_in_library">%1$d/%2$d in library</string>
+    <string name="requests_books_imported">%1$d/%2$d books in library</string>
     <string name="requests_song_album">Album: %1$s</string>
     <string name="requests_no_results">No results</string>
     <string name="requests_song_attempt">Song search · attempt %1$d/%2$d</string>
@@ -32,7 +40,7 @@
     <string name="requests_back">Back</string>
 
     <string name="requests_connect_title">Request server</string>
-    <string name="requests_connect_body">Lidseeker server for requesting albums and songs.</string>
+    <string name="requests_connect_body">Lidseeker server for requesting albums, songs and audiobooks.</string>
     <string name="requests_connect_url">Server address</string>
     <string name="requests_connect_username">Username</string>
     <string name="requests_connect_password">Password</string>
